@@ -1,10 +1,11 @@
 # Microsoft Graph による Teams データ取得: 全体像・権限・取得方法の概要
 
-Graph API で Teams のデータ (チーム・チャネル・チャット・メッセージなど) を取得する際の、データの構造、権限、テナント側でアクセス対象を絞る方法、主な API を整理する。
+Graph API で Teams のデータ (チーム・チャネル・チャット・メッセージなど) を取得する際の、データの構造、権限、アクセス範囲の絞り込み、主な API を整理する。
+バッチ処理での利用を想定し、**アプリケーションアクセス** を前提に記載する。委任アクセスは付録で補足する。
 2026 年 12 月時点の Microsoft の公開情報に基づくため、導入前に公式ドキュメントで最新の仕様を確認すること。
 本サンプルは Teams の取得に未対応 (検討段階)。
 
-認証方式 (委任 / アプリケーション、資格情報、接続先クラウド) はメールと共通のため、[メール取得の概要](graph-mail-access-overview.md) の 2 章を参照。
+認証方式 (資格情報、接続先クラウド) はメールと共通のため、[メール取得の概要](graph-mail-access-overview.md) の 2 章を参照。
 
 ---
 
@@ -14,30 +15,34 @@ Graph API で Teams のデータ (チーム・チャネル・チャット・メ�
 
 Teams のデータは大きく次の 3 つに分かれる。
 
-| 種類 | 概要 | メールで例えると |
-|---|---|---|
-| **チャネルの投稿** | チームの中のチャネル (「一般」など) への投稿 | 部署の共有掲示板 |
-| **チャット** | 1 対 1・グループ・会議のチャット | 個人のメールボックス |
-| **会議** | オンライン会議のトランスクリプト (文字起こし)・録画など | (該当なし) |
+| 種類 | 概要 |
+|---|---|
+| **チャネルの投稿** | チームの中のチャネル (「一般」など) への投稿 |
+| **チャット** | 1 対 1・グループ・会議のチャット |
+| **会議** | オンライン会議のトランスクリプト (文字起こし)・録画など |
 
 ```
 テナント
 ├─ チーム「営業部」 (= Microsoft 365 グループ)
+│   ├─ メンバー (所有者 / メンバー / ゲスト)
 │   ├─ チャネル「一般」 (standard)
 │   │   └─ 投稿 ─ 返信
 │   ├─ チャネル「案件A」 (standard)
-│   ├─ チャネル「管理職」 (private)
-│   └─ チャネル「他社と共同」 (shared)
+│   ├─ チャネル「管理職」 (private)   ← チャネル独自のメンバー
+│   └─ チャネル「他社と共同」 (shared) ← チャネル独自のメンバー
 ├─ チーム「開発部」
 │
-├─ ユーザー A
-│   ├─ チャット (1 対 1 / グループ / 会議) ─ メッセージ
-│   ├─ オンライン会議 ─ トランスクリプト / 録画
-│   └─ プレゼンス (在席状態)
-└─ ユーザー B
+├─ チャット (1 対 1 / グループ / 会議)
+│   ├─ メンバー (参加者)
+│   └─ メッセージ
+│
+└─ ユーザー
+    ├─ 参加しているチーム・チャット
+    ├─ オンライン会議 ─ トランスクリプト / 録画
+    └─ プレゼンス (在席状態)
 ```
 
-- **チャネルとチャットは別物**。チャネルはチームに属し、チャットはチームと無関係にユーザー同士で作られる。API も別系統になる。
+- **チャネルとチャットは別物**。チャネルはチームに属し、チャットはチームと無関係に参加者の間で作られる。API も別系統になる。
 
 ### 1.2 Teams は複数のサービスの組み合わせ
 
@@ -51,12 +56,22 @@ Teams は、既存の Microsoft 365 のサービスを 1 つの画面にまと�
 | チャットの添付ファイル | 送信者の OneDrive | ドライブの API (`/drives/...`) |
 | 会議の予定 | Exchange (予定表) | 予定表の API (`/users/{id}/events`) |
 
-Graph API は、この裏側の区切りをほぼそのまま見せる。そのため、「メッセージ」「画像」「添付ファイル」は別々の API で取得する (1.7 を参照)。
+Graph API は、この裏側の区切りをほぼそのまま見せる。そのため、「メッセージ」「画像」「添付ファイル」は別々の API で取得する (1.6 を参照)。
 
-### 1.3 チーム
+### 1.3 チームとメンバー
 
 - チームは、Microsoft 365 グループに Teams の機能を付けたもの。チームの ID は、対応するグループの ID と同じ。
 - チームを作ると、ファイル保存用の SharePoint サイトも作られる。
+
+メンバーは、チーム・チャネル・チャットのそれぞれにある。
+
+| 対象 | メンバーの決まり方 | API | 権限 |
+|---|---|---|---|
+| チーム | チーム (グループ) に追加された人 | `GET /teams/{team-id}/members` | `TeamMember.Read.All` |
+| チャネル | 標準チャネルはチームのメンバー全員。プライベート・共有チャネルはチャネルごとに追加された人 | `GET /teams/{team-id}/channels/{channel-id}/members` | `ChannelMember.Read.All` |
+| チャット | チャットの参加者 | `GET /chats/{chat-id}/members` | `ChatMember.Read.All` |
+
+- メンバーの役割は `roles` で分かる。所有者は `owner`、テナント内のゲストは `guest`、通常のメンバーは空になる。
 
 ### 1.4 チャネル
 
@@ -65,22 +80,27 @@ Graph API は、この裏側の区切りをほぼそのまま見せる。その�
 | 種類 | 呼び名 | 見られる人 | ファイルの保存先 |
 |---|---|---|---|
 | `standard` | 標準チャネル | チームのメンバー全員 | チームの SharePoint サイト (チャネルごとのフォルダー) |
-| `private` | プライベートチャネル (鍵付き) | チーム内で、そのチャネルに招待された人だけ | チャネル専用の SharePoint サイト |
-| `shared` | 共有チャネル | チームに関係なく招待された人 (他テナントの人も可) | チャネル専用の SharePoint サイト |
+| `private` | プライベートチャネル (鍵付き) | チーム内で、そのチャネルに追加された人だけ | チャネル専用の SharePoint サイト |
+| `shared` | 共有チャネル | チームに関係なく追加された人 (他テナントの人も可) | チャネル専用の SharePoint サイト |
 
 - チームを作ると「一般」チャネル (標準) が必ず作られる。
-- 委任アクセスでは、自分がメンバーでないプライベートチャネル・共有チャネルは一覧に出てこない。
-- 共有チャネルは、アプリケーションアクセスでは **チャネルの持ち主のテナントからしか取得できない** (5.7 を参照)。
-- `shared` は、`Prefer: include-unknown-enum-members` ヘッダーを付けないと `unknownFutureValue` という値で返る (5.6 を参照)。
+- 共有チャネルは、**チャネルの持ち主のテナントからしか取得できない** (4.7 を参照)。
+- `shared` は、`Prefer: include-unknown-enum-members` ヘッダーを付けないと `unknownFutureValue` という値で返る (4.6 を参照)。
+- チャネルには表示形式 (`layoutType`: 従来の掲示板型の `post` と、チャットのように流れる `chat`) もある。表示上の違いで、API の返り方に影響するかは未確認 (6 章を参照)。
 
-チャネルには、表示形式も 2 種類ある (`layoutType`)。
+**メッセージの構造: 「投稿」と「返信」の 2 段**
 
-| 値 | 表示形式 |
-|---|---|
-| `post` (既定) | 従来の「投稿 + 返信」の掲示板型 |
-| `chat` | グループチャットのように時系列で流れる形。特定の話題についてはスレッドも作れる |
+```
+チャネル「案件A」
+ ├─ 投稿「来週の打ち合わせについて」   ← 件名 (subject) を付けられる
+ │    ├─ 返信「火曜でどうですか」       ← replyToId = 投稿の ID
+ │    └─ 返信「OKです」
+ └─ 投稿「資料を共有します」
+      └─ 返信「ありがとうございます」
+```
 
-- `chat` レイアウトのチャネルで、API の返り方 (返信の扱いなど) が変わるかどうかは、公式ドキュメントでは確認できなかった (7 章を参照)。
+- 「投稿 + その返信」のまとまりを **スレッド** と呼ぶ。階層は 2 段までで、返信への返信はない。
+- メッセージ一覧の API が返すのは **投稿だけ**。返信は別の API で取得するか、`$expand=replies` で投稿と一緒に取得する (4.2 を参照)。
 
 ### 1.5 チャット
 
@@ -92,25 +112,7 @@ Graph API は、この裏側の区切りをほぼそのまま見せる。その�
 | `group` | グループチャット。後からメンバーを追加・削除できる |
 | `meeting` | オンライン会議に付随するチャット。会議を作ると自動で作られる |
 
-### 1.6 メッセージとスレッド
-
-チャネルとチャットで、メッセージのまとまり方が異なる。
-
-**チャネル (`post` レイアウト): 「投稿」と「返信」の 2 段構造**
-
-```
-チャネル「案件A」
- ├─ 投稿「来週の打ち合わせについて」   ← ルートメッセージ (件名 subject を付けられる)
- │    ├─ 返信「火曜でどうですか」       ← replyToId = 投稿の ID
- │    └─ 返信「OKです」
- └─ 投稿「資料を共有します」
-      └─ 返信「ありがとうございます」
-```
-
-- 「投稿 + その返信」のまとまりを **スレッド** と呼ぶ。階層は 2 段までで、返信への返信はない。
-- メッセージ一覧の API (`.../messages`) が返すのは **投稿だけ**。返信は別の API (`.../messages/{id}/replies`) で取得するか、`$expand=replies` で投稿と一緒に取得する。
-
-**チャット: 時系列に並ぶだけ**
+**メッセージの構造: 時系列に並ぶだけ**
 
 ```
 チャット「山田さん」
@@ -122,7 +124,9 @@ Graph API は、この裏側の区切りをほぼそのまま見せる。その�
 - スレッドはない。`replyToId` はチャネルの返信にだけ入り、チャットでは使われない。
 - チャットの「返信」機能は、元のメッセージを引用して新しいメッセージを送るもので、親子関係にはならない。
 
-**メッセージの主なプロパティ** (チャネル・チャット共通。型は `chatMessage`)
+### 1.6 メッセージの中身
+
+チャネル・チャットとも、メッセージは同じ型 (`chatMessage`) で返る。
 
 | プロパティ | 内容 |
 |---|---|
@@ -133,12 +137,25 @@ Graph API は、この裏側の区切りをほぼそのまま見せる。その�
 | `createdDateTime` / `lastModifiedDateTime` / `lastEditedDateTime` | 作成日時 / 最終更新日時 / 編集日時 |
 | `deletedDateTime` | 削除された日時 (削除済みメッセージは本文が空になる) |
 | `replyToId` | 親の投稿の ID (チャネルの返信のみ) |
-| `mentions` / `reactions` | メンション / リアクション |
+| `mentions` | メンション (誰に宛てたか) |
+| `reactions` | リアクション (下記) |
 | `attachments` | 添付ファイルへの参照、転送されたメッセージ (`forwardedMessageReference`) など |
 
 - メールの `Prefer: outlook.body-content-type="text"` に相当する、本文をテキストに変換する指定はない。
 
-### 1.7 画像・ファイル
+**リアクション**
+
+`reactions` には、メッセージに付いたリアクションが 1 件ずつ入る。
+
+| プロパティ | 内容 |
+|---|---|
+| `reactionType` | リアクションの種類。Unicode の絵文字、`custom` (カスタム絵文字)、従来からの `like`・`heart`・`laugh`・`surprised`・`sad`・`angry` |
+| `displayName` | リアクションの名前 |
+| `reactionContentUrl` | カスタム絵文字の画像の URL |
+| `user` | リアクションしたユーザー |
+| `createdDateTime` | リアクションした日時 |
+
+**画像・添付ファイル**
 
 画像の保存先は、「本文に貼ったか」「ファイルとして添付したか」で決まる。
 
@@ -161,70 +178,92 @@ Graph API は、この裏側の区切りをほぼそのまま見せる。その�
 
 **OneDrive と SharePoint の違い**: OneDrive は個人用、SharePoint はチーム用の保存場所。会社・学校の OneDrive (OneDrive for Business) の中身は「各ユーザー専用の SharePoint サイト」で、Graph ではどちらも同じドライブの API で扱える (`/users/{id}/drive`、`/groups/{id}/drive`、`/sites/{id}/drive`)。
 
-### 1.8 メールとの比較
+### 1.7 媒体ごとの比較 (メール・チャネル・チャット)
 
 | | メール | チャネル | チャット |
 |---|---|---|---|
-| まとまりの単位 | メールボックス → フォルダー | チーム → チャネル | チャット |
-| 対象の指定方法 | ユーザー (`/users/{id}/messages`) | **場所** (`/teams/{id}/channels/{id}/messages`) | ユーザー (`/users/{id}/chats`) またはチャット ID |
-| スレッド | `conversationId` で緩くまとまる | 投稿と返信の **明確な親子関係** | なし (時系列のみ) |
-| 一覧で返るもの | メール全件 | **投稿だけ** (返信は別に取る) | メッセージ全件 |
-| 本文 | テキスト / HTML を指定できる | テキスト / HTML (指定不可) | 同左 |
-| 添付ファイル | メールの中にある | SharePoint へのリンク | OneDrive へのリンク |
+| 入れ物の階層 | メールボックス → フォルダー | チーム → チャネル | チャット |
+| 持ち主 | ユーザー (または共有メールボックス) | チーム | なし (参加者の間で共有) |
+| 見られる人 | メールボックスの持ち主と、アクセス権を与えられた人 | チームのメンバー (プライベート・共有チャネルはチャネルのメンバー) | チャットの参加者 |
+| 種類 | ユーザー / 共有メールボックス | `standard` / `private` / `shared` | `oneOnOne` / `group` / `meeting` |
+| メッセージの構造 | フォルダーに 1 件ずつ入る。`conversationId` で緩くまとまる | 投稿 + 返信 (2 段) | 時系列のみ |
+| 件名 | あり | 投稿のみ (任意) | なし |
+| 本文の形式 | テキスト / HTML を指定できる | テキスト / HTML (指定不可) | テキスト / HTML (指定不可) |
+| 本文に貼った画像 | メールの中にある | メッセージと一体 (`hostedContents`) | メッセージと一体 (`hostedContents`) |
+| 添付ファイル | メールの中にある | SharePoint へのリンク | 送信者の OneDrive へのリンク |
+| 一覧の API | `/users/{id}/messages` | `/teams/{id}/channels/{id}/messages` | `/chats/{id}/messages` |
+| 日時での絞り込み | できる (`$filter`) | **できない** | 一部できる (4.3 を参照) |
+| 権限 (アプリケーション) | `Mail.Read` | `ChannelMessage.Read.All` | `Chat.Read.All` |
+| テナント側での絞り込み | Exchange Online RBAC for Applications (メールボックス単位) | RSC (チーム単位) | RSC (チャット単位) |
 
 ---
 
-## 2. 認証方式での Teams 特有の注意点
+## 2. 権限
 
-認証方式そのものはメールと同じ ([メール取得の概要](graph-mail-access-overview.md) の 2 章)。Teams では次の点が異なる。
+アプリケーションアクセス (Entra ID の「アプリケーションの許可」) の権限を記載する。
 
-| 項目 | 内容 |
-|---|---|
-| 個人の Microsoft アカウント | Teams の API は **委任アクセスでも非対応** (メールと違い、`tenant.id=consumers` は使えない) |
-| 委任アクセスで読める範囲 | サインインしたユーザーが Teams の画面で見られる範囲 (参加しているチーム・チャネル・チャット) |
-| 委任アクセスでの管理者の同意 | チャネルのメッセージ (`ChannelMessage.Read.All`) は **委任でも管理者の同意が必要**。チャット (`Chat.Read`) はユーザーの同意でよい |
-| アプリケーションアクセスで読める範囲 | テナント内の全チーム・全チャット (4 章で絞り方を説明) |
-| キーワード検索 | Microsoft Search API (`/search/query`) で Teams のメッセージを検索できるが、対象は **サインインしたユーザーのメッセージだけ** (バッチ処理には使えない) |
-
-バッチ処理でテナント全体のデータを取得する用途には、アプリケーションアクセスを使う。
-
----
-
-## 3. Teams 関連の権限
-
-### 3.1 主な権限
+### 2.1 主な権限
 
 | 権限 | できること | 備考 |
 |---|---|---|
-| `Team.ReadBasic.All` | チームの一覧・名前・説明を読む | |
-| `Channel.ReadBasic.All` | チャネルの一覧・名前・説明を読む | |
-| `TeamMember.Read.All` / `ChannelMember.Read.All` | チーム / チャネルのメンバーを読む | |
-| `ChannelMessage.Read.All` | チャネルのメッセージ (投稿・返信・本文の画像) を読む | |
-| `Chat.ReadBasic` 系 | チャットの一覧・名前・メンバーを読む。**メッセージは読めない** | |
-| `Chat.Read` 系 | チャットのメッセージ (本文の画像を含む) を読む | 委任は `Chat.Read`、アプリは `Chat.Read.All` |
-| `OnlineMeetingTranscript.Read.All` | 会議のトランスクリプトを読む | アプリでは別途 Application Access Policy が必要 (4.3 を参照) |
+| `Team.ReadBasic.All` | 全チームの一覧・名前・説明を読む | |
+| `TeamMember.Read.All` | 全チームのメンバーを読む | |
+| `Channel.ReadBasic.All` | 全チャネルの一覧・名前・説明を読む | |
+| `ChannelMember.Read.All` | 全チャネルのメンバーを読む | |
+| `ChannelMessage.Read.All` | 全チャネルのメッセージ (投稿・返信・本文の画像) を読む | |
+| `Chat.ReadBasic.All` | 全チャットの一覧・名前・メンバーを読む。**メッセージは読めない** | |
+| `ChatMember.Read.All` | 全チャットのメンバーを読む | |
+| `Chat.Read.All` | 全チャットのメッセージ (本文の画像を含む) を読む | |
+| `OnlineMeetingTranscript.Read.All` | 会議のトランスクリプトを読む | 別途 Application Access Policy が必要 (3.3 を参照) |
 | `OnlineMeetingRecording.Read.All` | 会議の録画を読む | 同上 |
 | `Presence.Read.All` | プレゼンス (在席状態) を読む | |
-| `CallRecords.Read.All` | 通話記録を読む | アプリケーション専用 |
+| `CallRecords.Read.All` | 通話記録を読む | |
 | `Files.Read.All` | 添付ファイルの中身 (SharePoint / OneDrive) を読む | Teams の権限ではないが、添付ファイルの取得に必要 |
 
-### 3.2 委任とアプリケーションでの提供状況
+- どの権限も、付与するとテナント全体が対象になる。範囲を絞る方法は 3 章を参照。
 
-| 権限 | 委任 | アプリケーション | 管理者の同意 (委任 / アプリ) |
-|---|---|---|---|
-| `Team.ReadBasic.All` | ○ 参加しているチーム | ○ 全チーム | 不要 / 必要 |
-| `Channel.ReadBasic.All` | ○ 見られるチャネル | ○ 全チャネル | 不要 / 必要 |
-| `ChannelMessage.Read.All` | ○ 見られるチャネル | ○ 全チャネル | **必要** / 必要 |
-| `Chat.ReadBasic` / `Chat.ReadBasic.All` | ○ 自分のチャット (`Chat.ReadBasic`) | ○ 全チャット (`Chat.ReadBasic.All`) | 不要 / 必要 |
-| `Chat.Read` / `Chat.Read.All` | ○ 自分のチャット (`Chat.Read`) | ○ 全チャット (`Chat.Read.All`) | 不要 / 必要 |
-| `OnlineMeetingTranscript.Read.All` | ○ | ○ (+ Application Access Policy) | 必要 / 必要 |
+### 2.2 利用の前提
 
-- 一括エクスポート (`getAllMessages`) と差分取得 (`delta`) は **アプリケーション専用**。
-- 委任では `/me/...`、アプリケーションでは `/users/{id}/...` を使う点はメールと同じ。ただしチャネルは `/teams/{id}/channels/{id}/...` で、委任とアプリケーションで同じパスになる。
+| 項目 | 内容 |
+|---|---|
+| 管理者の同意 | すべての権限で必要 |
+| ライセンス | 取得対象のユーザーに **Teams のライセンス** が割り当てられている必要がある |
 
-### 3.3 リソース固有の同意 (RSC)
+- Microsoft への利用申請や、従量課金の設定は不要。古い記事や Q&A には必要とする記述が残っているが、申請は 2023 年 5 月、課金は 2025 年 8 月に廃止されている。
 
-テナント全体ではなく、**特定のチーム・チャット・会議だけ** を対象にする権限の仕組み。
+### 2.3 権限の選び方 (読み取り用途)
+
+| 必要なもの | 選ぶ権限 |
+|---|---|
+| チーム・チャネルの一覧だけ | `Team.ReadBasic.All`、`Channel.ReadBasic.All` |
+| チャネルのメッセージ | `ChannelMessage.Read.All` |
+| チャットの一覧・メンバーだけ | `Chat.ReadBasic.All` |
+| チャットのメッセージ | `Chat.Read.All` |
+| 添付ファイルの中身も | 上記 + `Files.Read.All` |
+| 会議のトランスクリプト | `OnlineMeetingTranscript.Read.All` + Application Access Policy |
+
+---
+
+## 3. アクセス範囲の絞り込み
+
+### 3.1 絞り込みの手段
+
+2 章の権限は、付与するとテナント内の全チーム・全チャットが対象になる。
+範囲を絞る手段は、対象ごとに次のとおり。
+
+| 対象 | 手段 | 絞れる単位 |
+|---|---|---|
+| チャネルのメッセージ | RSC (3.2) | アプリをインストールしたチーム |
+| チャットのメッセージ | RSC (3.2) | アプリをインストールしたチャット |
+| 会議 (トランスクリプト・録画など) | Application Access Policy (3.3) | ユーザー (会議の開催者) |
+
+- 「テナント全体の権限を付与したうえで、特定のユーザー・チームに絞る」仕組み (メールの Exchange Online RBAC for Applications に相当するもの) は、チャット・チャネルには見当たらない。
+- Exchange Online RBAC for Applications は Exchange のデータ (メール・予定表など) だけが対象で、Teams には効かない。
+- 会議用の Application Access Policy は、チャット・チャネルのメッセージには効かない。
+
+### 3.2 リソース固有の同意 (RSC)
+
+テナント全体ではなく、**Teams アプリをインストールしたチーム・チャット・会議だけ** を対象にする権限の仕組み。
 
 | | 通常の権限 (例: `ChannelMessage.Read.All`) | RSC (例: `ChannelMessage.Read.Group`) |
 |---|---|---|
@@ -241,57 +280,13 @@ Graph API は、この裏側の区切りをほぼそのまま見せる。その�
 | `ChatMessage.Read.Chat` | インストールしたチャットのメッセージ |
 | `OnlineMeetingTranscript.Read.Chat` | インストールしたチャットに関連する会議のトランスクリプト (チャネル会議は対象外) |
 
-- RSC の権限は Entra 管理センターには表示されない。Teams のアプリ情報の画面で確認する。
-- チャネル単位の RSC 権限はない。チーム内の特定のチャネルだけに絞る場合は、アプリ側で制御する。
-
-### 3.4 申請・課金・ライセンス
-
-| 項目 | 現在の状況 |
-|---|---|
-| Microsoft への利用申請 | **不要**。かつてはアプリケーションアクセスでメッセージを読む API (Protected API) に申請と承認が必要だったが、2023 年 5 月 18 日に廃止された。現在は、アプリケーションの許可と管理者の同意があれば呼び出せる |
-| 従量課金 | **なし**。一括エクスポートの API などは従量課金 (Metered API) だったが、2025 年 8 月 25 日に廃止された。課金の設定 (Azure サブスクリプションの紐付け) も不要 |
-| ライセンス | 取得対象のユーザーに **Teams のライセンス** が割り当てられている必要がある |
-
-- 古い記事や Q&A には、申請や課金が必要とする記述が残っているため注意する。
-
-### 3.5 権限の選び方 (読み取り用途)
-
-| 必要なもの | 選ぶ権限 (アプリケーション) |
-|---|---|
-| チーム・チャネルの一覧だけ | `Team.ReadBasic.All`、`Channel.ReadBasic.All` |
-| チャネルのメッセージ | `ChannelMessage.Read.All` (特定のチームだけなら RSC の `ChannelMessage.Read.Group`) |
-| チャットの一覧・メンバーだけ | `Chat.ReadBasic.All` |
-| チャットのメッセージ | `Chat.Read.All` (特定のチャットだけなら RSC の `ChatMessage.Read.Chat`) |
-| 添付ファイルの中身も | 上記 + `Files.Read.All` |
-| 会議のトランスクリプト | `OnlineMeetingTranscript.Read.All` + Application Access Policy |
-
----
-
-## 4. テナント側でアクセス対象を絞る設定
-
-### 4.1 メールとの違い
-
-メールでは、Exchange Online RBAC for Applications で、アプリが読めるメールボックスを絞れる。
-Teams のチャット・チャネルには、**これに相当する「テナント全体の権限を、特定のユーザー・チームに絞る」仕組みは見当たらない**。
-
-| 対象 | 絞る方法 | 絞れる単位 |
-|---|---|---|
-| チャネルのメッセージ | RSC (`ChannelMessage.Read.Group`) | アプリをインストールしたチーム |
-| チャットのメッセージ | RSC (`ChatMessage.Read.Chat`) | アプリをインストールしたチャット |
-| 会議 (トランスクリプト・録画など) | Application Access Policy | ユーザー (会議の開催者) |
-
-- `Chat.Read.All` / `ChannelMessage.Read.All` (アプリケーション) は、付与するとテナント内の全チャット / 全チャネルが対象になる。
-- Exchange Online RBAC for Applications は Exchange のデータ (メール・予定表など) だけが対象で、Teams には効かない。
-- 会議用の Application Access Policy は、チャット・チャネルのメッセージには効かない。
-
-### 4.2 RSC で絞る
-
-- 対象のチーム・チャットに、RSC の権限を宣言した Teams アプリをインストールする (3.3 を参照)。
 - Entra ID 側で `Chat.Read.All` などのテナント全体の権限を付与していると全体が読めてしまうため、RSC で絞る場合はテナント全体の権限を付与しない。
 - 「特定のユーザーが参加しているチャットすべて」のように、条件で自動的に対象を決めることはできない。チャットごとにアプリのインストールが必要。
+- チャネル単位の RSC 権限はない。チーム内の特定のチャネルだけに絞る場合は、アプリ側で制御する。
+- RSC の権限は Entra 管理センターには表示されない。Teams のアプリ情報の画面で確認する。
 - Teams アプリの作成 (マニフェスト) とインストールが必要なため、CLI のサンプルとしては準備が大がかりになる。
 
-### 4.3 オンライン会議の Application Access Policy
+### 3.3 オンライン会議の Application Access Policy
 
 アプリケーションアクセスで会議のデータ (トランスクリプト・録画など) を取得するには、Teams 管理者がポリシーを作成し、対象ユーザーに割り当てる必要がある。
 
@@ -303,27 +298,28 @@ Teams のチャット・チャネルには、**これに相当する「テナン
 
 ---
 
-## 5. 取得 API
+## 4. 取得 API
 
-### 5.1 主な API
+### 4.1 主な API
 
-| 用途 | API | 権限 (アプリケーション) |
+| 用途 | API | 権限 |
 |---|---|---|
 | チームの一覧 (全体) | `GET /teams` | `Team.ReadBasic.All` |
 | ユーザーが参加しているチーム | `GET /users/{id}/joinedTeams` | `Team.ReadBasic.All` |
+| チームのメンバー | `GET /teams/{team-id}/members` | `TeamMember.Read.All` |
 | チャネルの一覧 | `GET /teams/{team-id}/channels` | `Channel.ReadBasic.All` |
+| チャネルのメンバー | `GET /teams/{team-id}/channels/{channel-id}/members` | `ChannelMember.Read.All` |
 | チャネルの投稿の一覧 | `GET /teams/{team-id}/channels/{channel-id}/messages` | `ChannelMessage.Read.All` |
 | 投稿への返信の一覧 | `GET /teams/{team-id}/channels/{channel-id}/messages/{message-id}/replies` | `ChannelMessage.Read.All` |
 | ユーザーのチャットの一覧 | `GET /users/{id}/chats` | `Chat.ReadBasic.All` |
+| チャットのメンバー | `GET /chats/{chat-id}/members` | `ChatMember.Read.All` |
 | チャットのメッセージの一覧 | `GET /chats/{chat-id}/messages` | `Chat.Read.All` |
 | 本文の画像 | `GET .../messages/{message-id}/hostedContents/{id}/$value` | メッセージと同じ |
 | チャネルのファイルの場所 | `GET /teams/{team-id}/channels/{channel-id}/filesFolder` | `Files.Read.All` |
 | 会議のトランスクリプト | `GET /users/{id}/onlineMeetings/{meeting-id}/transcripts` | `OnlineMeetingTranscript.Read.All` |
 | プレゼンス | `GET /users/{id}/presence` | `Presence.Read.All` |
 
-委任アクセスでは、ユーザーを起点とする API で `/users/{id}` の代わりに `/me` を使う (`/me/joinedTeams`、`/me/chats` など)。
-
-### 5.2 チャネルの投稿の取得
+### 4.2 チャネルの投稿の取得
 
 - `$top` で 1 回の件数を指定する。既定は 20 件、最大 50 件。
 - `$expand=replies` で、投稿と一緒に返信を取得できる (1 つの投稿あたり最大 200 件。それ以上は `replies@odata.nextLink` で続きを取得する)。
@@ -331,7 +327,7 @@ Teams のチャット・チャネルには、**これに相当する「テナン
 - 結果は、**返信を含むスレッド全体の最終更新日時の順** に並ぶ。古い投稿でも、最近返信があれば上に来る。
 - 続きは `@odata.nextLink` で取得する (本サンプルはページング未実装)。
 
-### 5.3 チャットのメッセージの取得
+### 4.3 チャットのメッセージの取得
 
 - `$top` の最大は 50 件。
 - `$orderby` は `lastModifiedDateTime` (既定) と `createdDateTime` の **降順のみ** (昇順は不可)。
@@ -346,9 +342,9 @@ GET /chats/{chat-id}/messages
   &$filter=lastModifiedDateTime gt 2026-11-01T00:00:00Z and lastModifiedDateTime lt 2026-12-01T00:00:00Z
 ```
 
-### 5.4 一括エクスポートと差分取得
+### 4.4 一括エクスポートと差分取得
 
-チャットやチャネルを 1 つずつたどらずに、まとめて取得する API。どちらも **アプリケーション専用**。
+チャットやチャネルを 1 つずつたどらずに、まとめて取得する API。
 
 | API | 取得できるもの | 備考 |
 |---|---|---|
@@ -357,17 +353,16 @@ GET /chats/{chat-id}/messages
 | `GET /users/{id}/chats/getAllMessages/delta` | 上記のチャットのメッセージの差分 (追加・変更分) | **直近 8 か月分のみ**。それより古いものは `getAllMessages` で取得する |
 
 - 結果の並び順は日時順になる保証がない。
-- 申請・課金は不要 (3.4 を参照)。
-- 中国版では使えない (6 章を参照)。
+- 中国版では使えない (5 章を参照)。
 
-### 5.5 画像・添付ファイルの取得
+### 4.5 画像・添付ファイルの取得
 
 | 対象 | 手順 |
 |---|---|
 | 本文の画像 | 本文の HTML の `<img src>` に書かれた URL (`.../hostedContents/{id}/$value`) を Graph で呼ぶ |
 | 添付ファイル | `attachments` の `contentUrl` (SharePoint / OneDrive の URL) をもとに、ドライブの API で取得する |
 
-### 5.6 新しい値を受け取るためのヘッダー
+### 4.6 新しい値を受け取るためのヘッダー
 
 次の値は、`Prefer: include-unknown-enum-members` ヘッダーを付けないと `unknownFutureValue` という値で返る。
 
@@ -378,12 +373,12 @@ GET /chats/{chat-id}/messages
 
 システム通知と通常の発言を区別したい場合などは、このヘッダーを付ける。
 
-### 5.7 他テナントが関わる会話
+### 4.7 他テナントが関わる会話
 
-- チャネル・チャットのメッセージをアプリケーションアクセスで取得する場合、リクエストは **チャネル・チャットの持ち主のテナントから** 行う必要がある。
+- チャネル・チャットのメッセージを取得するリクエストは、**チャネル・チャットの持ち主のテナントから** 行う必要がある。
 - 他テナントが作った共有チャネルや、他テナントの人が作ったチャットは、自テナントのアプリからは取得できない場合がある。
 
-### 5.8 スロットリング (流量制限)
+### 4.8 スロットリング (流量制限)
 
 Teams の API には、アプリ全体・テナント・リソース (チーム、チャネル、チャット)・ユーザーの 4 つの単位で上限がある。いずれかを超えると制限される。
 
@@ -399,13 +394,13 @@ Teams の API には、アプリ全体・テナント・リソース (チーム�
 
 ---
 
-## 6. 中国版 (21Vianet) での利用可否
+## 5. 中国版 (21Vianet) での利用可否
 
 中国版では、Teams の API の一部が提供されていない。
 
 | 機能 | グローバル版 | 中国版 |
 |---|---|---|
-| チーム・チャネル・チャットの一覧 | ○ | ○ |
+| チーム・チャネル・チャットの一覧、メンバー | ○ | ○ |
 | チャネルの投稿・返信、チャットのメッセージ | ○ | ○ |
 | チャットのメッセージの差分 (`getAllMessages/delta`) | ○ | ○ (API のページ上の表記。一括エクスポートは非対応のため要確認) |
 | 一括エクスポート (`getAllMessages`) | ○ | **×** |
@@ -421,19 +416,35 @@ Teams の API には、アプリ全体・テナント・リソース (チーム�
 
 ---
 
-## 7. 未確認事項
+## 6. 未確認事項
 
 公開情報では確認できなかった、または実際の環境での確認が必要な事項。
 
 | 事項 | 内容 |
 |---|---|
 | `chat` レイアウトのチャネル | 投稿と返信の構造や `replies` の API の返り方が、`post` レイアウトと異なるか |
-| プライベートチャネルへのアプリケーションアクセス | `ChannelMessage.Read.All` (アプリケーション) で、プライベートチャネルのメッセージも取得できるか (公式ドキュメントに明記なし) |
+| プライベートチャネルへのアプリケーションアクセス | `ChannelMessage.Read.All` で、プライベートチャネルのメッセージも取得できるか (公式ドキュメントに明記なし) |
 | チャットの引用返信 | 引用返信がメッセージの中でどう表現されるか (`attachments` の種類など) |
 | 中国版の本文の画像 | アプリケーションアクセスで `hostedContents` を取得できるか |
 | 中国版のチャットの差分取得 | `getAllMessages/delta` が実際に使えるか |
 | 取得できる期間 | 保持ポリシーや削除されたユーザーのチャットなど、古いメッセージがどこまで取得できるか |
 | Java SDK の対応状況 | Graph Java SDK v6 で、各 API (特に `getAllMessages`、`hostedContents`) のリクエストを組み立てられるか |
+
+---
+
+## 付録: 委任アクセスの場合 (参考)
+
+ユーザーがサインインして使う場合 (本サンプルの `device-code`) の、アプリケーションアクセスとの違い。
+
+| 項目 | 内容 |
+|---|---|
+| 読める範囲 | サインインしたユーザーが Teams の画面で見られる範囲 (参加しているチーム・チャネル・チャット)。メンバーでないプライベートチャネル・共有チャネルは一覧にも出てこない |
+| API | ユーザーを起点とする API で `/users/{id}` の代わりに `/me` を使う (`/me/joinedTeams`、`/me/chats` など)。チャネルは `/teams/{id}/channels/{id}/...` で同じ |
+| 権限 | `Team.ReadBasic.All`、`Channel.ReadBasic.All`、`ChannelMessage.Read.All`、`Chat.ReadBasic`、`Chat.Read` など (チャット系は末尾に `.All` が付かない) |
+| 管理者の同意 | チャネルのメッセージ (`ChannelMessage.Read.All`) は **委任でも管理者の同意が必要**。チャット (`Chat.Read`) やチーム・チャネルの一覧はユーザーの同意でよい |
+| 使えない API | 一括エクスポート (`getAllMessages`)・差分取得・通話記録はアプリケーション専用 |
+| 個人の Microsoft アカウント | Teams の API は **非対応** (メールと違い、`tenant.id=consumers` は使えない) |
+| キーワード検索 | Microsoft Search API (`/search/query`) で Teams のメッセージを検索できる (委任のみ。対象はサインインしたユーザーのメッセージ) |
 
 ---
 
@@ -443,12 +454,16 @@ Teams の API には、アプリ全体・テナント・リソース (チーム�
 - [Microsoft Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference)
 - [channel resource type](https://learn.microsoft.com/en-us/graph/api/resources/channel?view=graph-rest-1.0)
 - [chat resource type](https://learn.microsoft.com/en-us/graph/api/resources/chat?view=graph-rest-1.0)
+- [conversationMember resource type](https://learn.microsoft.com/en-us/graph/api/resources/conversationmember?view=graph-rest-1.0)
 - [chatMessage resource type](https://learn.microsoft.com/en-us/graph/api/resources/chatmessage?view=graph-rest-1.0)
+- [chatMessageReaction resource type](https://learn.microsoft.com/en-us/graph/api/resources/chatmessagereaction?view=graph-rest-1.0)
 - [chatMessageHostedContent resource type](https://learn.microsoft.com/en-us/graph/api/resources/chatmessagehostedcontent?view=graph-rest-1.0)
 - [chatMessageAttachment resource type](https://learn.microsoft.com/en-us/graph/api/resources/chatmessageattachment?view=graph-rest-1.0)
 - [List channel messages](https://learn.microsoft.com/en-us/graph/api/channel-list-messages?view=graph-rest-1.0)
 - [List replies](https://learn.microsoft.com/en-us/graph/api/chatmessage-list-replies?view=graph-rest-1.0)
 - [List messages in a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-messages?view=graph-rest-1.0)
+- [List members of a channel](https://learn.microsoft.com/en-us/graph/api/channel-list-members?view=graph-rest-1.0)
+- [List members of a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-members?view=graph-rest-1.0)
 - [chats: getAllMessages](https://learn.microsoft.com/en-us/graph/api/chats-getallmessages?view=graph-rest-1.0)
 - [channel: getAllMessages](https://learn.microsoft.com/en-us/graph/api/channel-getallmessages?view=graph-rest-1.0)
 - [chatMessage: delta](https://learn.microsoft.com/en-us/graph/api/chatmessage-delta?view=graph-rest-1.0)
