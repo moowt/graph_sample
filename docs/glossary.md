@@ -153,9 +153,10 @@ Microsoft 365
 | **delta クエリ** (差分取得) | 前回からの変更分だけを取得する仕組み。 |
 | **変更通知** (Change notifications / サブスクリプション) | データが変わったときに、指定した URL へ Graph から通知を送ってもらう仕組み。 |
 | **スロットリング** (流量制限) | 短時間に呼びすぎると制限される仕組み。`429 Too Many Requests` が返るので、時間をおいて再試行する。 |
+| **秘密度ラベル** (Sensitivity label) | ファイルやメールに付ける「社外秘」などの分類ラベル。暗号化やアクセス制限を伴うこともある。Microsoft Purview で管理する。 |
 | **`Prefer` ヘッダー** | 応答の形式を指定するリクエストヘッダー (例: メール本文をテキストで受け取る、新しい列挙値を受け取る)。 |
-| **従量課金 API** (Metered API) | 呼び出し量に応じて、アプリに紐付けた Azure サブスクリプションに課金される API。現在の対象は SharePoint / OneDrive の `assignSensitivityLabel` など一部だけ。Teams の API (一括エクスポートなど) は 2025 年 8 月に対象外になった。 |
-| **Protected API** | 機密性の高いデータを扱うとして分類されている Teams の API (メッセージの取得など)。公式ドキュメントに呼び名は残っているが、Microsoft への利用申請は 2023 年 5 月に廃止され、現在はアプリケーションの許可と管理者の同意だけで使える。 |
+| **従量課金 API** (Metered API) | 呼び出し量に応じて、アプリに紐付けた Azure サブスクリプションに課金される API。2026 年 12 月時点の対象は、SharePoint / OneDrive のファイルに秘密度ラベルを付ける API (`assignSensitivityLabel`) だけ。Teams の API (一括エクスポートなど) は 2025 年 8 月に対象外になった。 |
+| **Protected API** | 機密性の高いデータや高度な管理機能を扱うため、権限と管理者の同意に加えて、Microsoft による追加の確認が必要とされる API の分類。Graph 全体の概念で、現在の例は SharePoint / OneDrive の `assignSensitivityLabel`。Teams のメッセージ取得などの API もこれに分類され、かつては利用申請が必要だったが、Teams については 2023 年 5 月に申請が不要になった。 |
 
 ---
 
