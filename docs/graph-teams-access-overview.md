@@ -1,7 +1,7 @@
 # Microsoft Graph による Teams データ取得: リソース概要・権限・取得方法
 
 Graph API で Teams のデータを取得する際の、Teams のリソースとデータソース、アプリの登録と権限、アクセス範囲の絞り込み、取得方法を整理する。
-バッチ処理での利用を想定し、**アプリケーションアクセス** を前提に記載する (委任アクセスは付録で補足)。
+バッチ処理での利用を想定し、**アプリケーションアクセス** を前提に記載する (委任アクセスは付録 A で補足し、疎通確認の結果を付録 B に記載)。
 2026 年 12 月時点の Microsoft の公開情報に基づくため、導入前に公式ドキュメントで最新の仕様を確認すること。
 本サンプルは Teams の取得に未対応 (検討段階)。
 
@@ -472,7 +472,7 @@ Teams の API には、アプリ全体・アプリとテナントの組・リソ
 
 ---
 
-## 付録: 委任アクセスの場合 (参考)
+## 付録 A: 委任アクセスの場合 (参考)
 
 ユーザーがサインインして使う場合 (本サンプルの `device-code`) の、アプリケーションアクセスとの違い。
 
@@ -486,6 +486,66 @@ Teams の API には、アプリ全体・アプリとテナントの組・リソ
 | 使えない API | 一括エクスポート・チャットの差分取得・`getAllTranscripts`・通話記録 (アプリケーション専用) |
 | 個人の Microsoft アカウント | Teams の API は **非対応** (`tenant.id=consumers` は使えない) |
 | キーワード検索 | Microsoft Search API (`/search/query`) で、サインインしたユーザーのメッセージを検索できる |
+
+---
+
+## 付録 B: 疎通確認の結果
+
+検証用テナントで、アプリケーションアクセスで Graph API を呼び、取得できることを確認した結果。
+
+### B.1 確認の条件
+
+- 確認日: 2026 年 12 月 4 日
+- 環境: グローバル版の検証用テナント。Teams のライセンスを持つユーザー 1 人と、ゲスト 1 人 (個人用 Microsoft アカウントを招待)
+- 認証: アプリケーションアクセス (クライアントシークレットによるクライアント資格情報フロー、スコープ `https://graph.microsoft.com/.default`)
+- 権限 (アプリケーションの許可): `Team.ReadBasic.All`、`Channel.ReadBasic.All`、`ChannelMessage.Read.All`、`Chat.Read.All`、`ChatMember.Read.All`、`Files.Read.All`
+- 方法: curl で Graph API v1.0 を直接呼ぶ
+- テストデータ: チーム 1 つ (標準チャネル 2 つ)、ゲストとの 1 対 1 チャット 1 つ
+
+### B.2 確認結果
+
+| リソース | 確認項目 | API | 結果 |
+|---|---|---|---|
+| チーム | チームの一覧 | `GET /teams` | ○ |
+| チャネル | チャネルの一覧 | `GET /teams/{team-id}/channels` | ○ |
+| | 投稿と返信 | `GET .../channels/{channel-id}/messages?$expand=replies` | ○ |
+| | リアクション | 上記の応答の `reactions` | ○ |
+| | 本文に貼った画像 | `GET .../hostedContents/{id}/$value` | ○ |
+| | 添付ファイル (SharePoint) | `GET /shares/{共有 ID}/driveItem`、`GET /drives/{drive-id}/items/{item-id}/content` | ○ |
+| チャット | チャットの一覧 | `GET /users/{id}/chats?$expand=members` | ○ |
+| | メッセージの一覧 | `GET /chats/{chat-id}/messages` | ○ |
+| | 添付ファイル (OneDrive) | チャネルの添付ファイルと同じ | ○ |
+| | 一括エクスポート | `GET /users/{id}/chats/getAllMessages` | ○ |
+| | 自分とのチャット | 上記のいずれでも取得できず、ID (`48:notes`) を指定しても `NotFound` | × |
+
+### B.3 分かったこと
+
+**チャネル**
+
+- チャネルの一覧の応答では、`layoutType` が `null` になる (公式ドキュメントに既知の問題として記載あり。個別のチャネルの取得では値が入る)。
+- チャネルの投稿の一覧には、システムメッセージ (`systemEventMessage`) が多く含まれる。チームやチャネルの作成・名前の変更などが記録され、種類は `eventDetail` (`teamRenamedEventMessageDetail`、`channelAddedEventMessageDetail` など) で分かる。通常のメッセージだけを扱う場合は、`messageType` で分ける必要がある。
+- 返信には `replyToId` (投稿の ID) が入り、投稿には件名 (`subject`) が入る。
+
+**画像・添付ファイル**
+
+- 画像でも、写真を選んで送ると (タブレットのアプリから送った場合など) 添付ファイル扱いになり、`attachments` に SharePoint / OneDrive へのリンクが入る。本文に貼り付けた場合だけ `hostedContents` になる。
+- 返信の中の画像の URL は `.../messages/{投稿 ID}/replies/{返信 ID}/hostedContents/{id}/$value` の形になる。`<img>` には、元のファイル名 (`alt`) と大きさ (`width`・`height`) も入る。
+- 添付ファイルの本体は、`attachments` の `contentUrl` を共有 ID (`u!` + URL を Base64URL でエンコードしたもの) に変換し、`/shares/{共有 ID}/driveItem` でドライブのアイテムを得てから、`/content` で取得できた。
+- 本体のダウンロードは、Graph から次のホストにリダイレクトされる。外向きの通信先を制限する環境では、顧客のテナントごとにこれらのホストを許可する必要がある。
+  - チャネルの添付ファイル: `{テナント名}.sharepoint.com`
+  - チャットの添付ファイル: `{テナント名}-my.sharepoint.com` (OneDrive)
+- チャットの添付ファイルは、送信者の OneDrive の「Microsoft Teams チャット ファイル」フォルダーに保存されていた。フォルダー名はユーザーの言語で変わるため、名前に依存した処理は避ける。
+
+**チャット**
+
+- ゲストが参加するチャットでも、自テナントのユーザーが作ったものは取得できる。チャットの `tenantId` は自テナントになり、ゲストのメンバーの `roles` は `guest` になる。
+- チャットのメッセージでは `replyToId` は使われない (`null`)。
+- 一括エクスポート (`getAllMessages`) の応答には、システムメッセージ (メンバーの追加など) が含まれなかった。チャットのメッセージの一覧 (`/chats/{chat-id}/messages`) には含まれる。
+- 自分とのチャットは、アプリケーションアクセスでは取得できなかった。公式ドキュメントに明記はない。
+
+### B.4 確認していない項目
+
+プライベートチャネル、グループチャット、会議 (予定・トランスクリプト)、RSC、`chat` レイアウトのチャネルは確認していない。実環境での確認が必要な事項は 8 章を参照。
 
 ---
 
