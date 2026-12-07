@@ -78,3 +78,8 @@ teams.chat.users=
 #   チャネルは基準日時以降に作成されたメッセージ、チャットは基準日時より後に更新されたメッセージを取得する
 teams.days=1
 teams.since=
+
+# 本文に貼った画像 (hostedContents) を保存するフォルダー (任意)。指定した場合だけ画像を取得する
+#   保存先: {フォルダー}/channels/{チーム ID}/{チャネル ID}/ と {フォルダー}/chats/{チャット ID}/
+#   ファイルとして添付したもの (SharePoint / OneDrive) は対象外
+teams.download-dir=

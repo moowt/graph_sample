@@ -22,6 +22,7 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `MailSearchCriteria.java` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
 | `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
 | `TeamsChatService.java` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
+| `TeamsImageDownloader.java` | Teams のメッセージの本文に貼った画像の取得・保存 (`teams.download-dir` を指定した場合) |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 
@@ -341,6 +342,8 @@ teams.chat.users=user1@contoso.onmicrosoft.com,user2@contoso.onmicrosoft.com
 # 基準日時 (どちらか一方を指定)
 teams.since=2026-12-01
 # teams.days=1
+# 本文に貼った画像を保存するフォルダー (任意。指定しなければ画像は取得しない)
+# teams.download-dir=./teams-images
 ```
 
 | キー | 説明 |
@@ -349,6 +352,7 @@ teams.since=2026-12-01
 | `teams.channel.team-ids` | チャネルメッセージを取得するチームの ID (カンマ区切り)。チーム ID は、Teams の「チームへのリンクを取得」で得られる URL の `groupId` で確認できる |
 | `teams.chat.users` | チャットメッセージを取得するユーザーの ID または UPN (カンマ区切り) |
 | `teams.since` / `teams.days` | 基準日時。どちらか一方が必須 (形式は `mail.since` / `mail.days` と同じ) |
+| `teams.download-dir` | 本文に貼った画像を保存するフォルダー (任意)。指定した場合だけ画像を取得する ([本文の画像の保存](#本文の画像の保存)) |
 
 - `teams.channel.team-ids` と `teams.chat.users` は、指定したものだけを取得する。少なくとも一方は必須。
 
@@ -402,6 +406,22 @@ teams.since=2026-12-01
   - `deletedDateTime` あり: 削除されたメッセージ (本文は空)
 - システムメッセージ (`messageType` が `systemEventMessage`) も含む。
 - チャットの参加者が対象ユーザーだけとは限らない。対象外の社員やゲストの発言も、同じチャットのメッセージとして出力される。
+
+### 本文の画像の保存
+
+`teams.download-dir` を指定すると、取得したメッセージの本文に貼った画像 (スクリーンショットの貼り付けなど) を取得して保存します。
+
+- 本文の HTML の `<img src=".../hostedContents/{id}/$value">` の URL を Graph API で呼ぶ。画像はメッセージと一体で保存されているため、メッセージを読む権限で取得でき、追加の権限は不要 (チャットの画像を RSC の権限で取得できるかは未確認)。
+- ファイルとして添付したもの (`attachments`。SharePoint / OneDrive にある) は対象外。
+- 保存先は `{teams.download-dir}/channels/{チーム ID}/{チャネル ID}/` と `{teams.download-dir}/chats/{チャット ID}/`。ファイル名は `{メッセージ ID}-{メッセージ内の連番}{拡張子}` (拡張子は本文の `alt` の元のファイル名から付ける)。ID に含まれる `:` や `@` などは `_` に置き換える。
+- 取得できない画像 (権限がない・見つからない) はスキップして標準エラー出力に表示する。
+- 出力の各チャネル・チャットに、保存した画像の一覧 `images` を追加する (メッセージ自体は加工しない)。
+
+```json
+"images": [
+  { "messageId": "1796361547719", "src": "https://graph.microsoft.com/v1.0/teams/.../hostedContents/.../$value", "alt": "IMG_4438.jpeg", "file": "./teams-images/channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg" }
+]
+```
 
 ### 出力
 
