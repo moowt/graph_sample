@@ -58,21 +58,20 @@ public final class TeamsChatService {
     /**
      * 対象ユーザーが参加しているチャットから、基準日時以降に更新されたメッセージを取得する。
      *
-     * <p>結果は次の形の JSON。{@code messages} には、Graph API が返したメッセージをそのまま入れる。
+     * <p>結果は、チャットごとの JSON 配列。{@code messages} には、Graph API が返したメッセージをそのまま入れる。
      * 新しく作成されたメッセージに加えて、基準日時より前に作成され、基準日時以降に編集・削除・リアクションがあった
      * メッセージも含む ({@code createdDateTime} と基準日時の比較、{@code deletedDateTime} の有無で区別できる)。
      *
      * <pre>
-     * {"source": "teams-chat", "since": "...",
-     *  "chats": [{"chatId": "...", "chatType": "...", "topic": "...", "messages": [ ... ]}]}
+     * [{"chatId": "...", "chatType": "...", "topic": "...", "messages": [ ... ]}]
      * </pre>
      *
      * @param userIds 対象ユーザーのユーザー ID または UPN
      * @param since   基準日時 (この日時より後に更新されたメッセージを取得する)
-     * @return 取得結果
+     * @return チャットごとの取得結果
      * @throws ODataError 権限不足 (403) と見つからない (404) 以外のエラーを Graph API が返した場合
      */
-    public JsonObject fetchMessages(List<String> userIds, Instant since) {
+    public JsonArray fetchMessages(List<String> userIds, Instant since) {
         Map<String, JsonObject> chats = new LinkedHashMap<>();
         for (String userId : userIds) {
             try {
@@ -109,11 +108,7 @@ public final class TeamsChatService {
                 warnSkipped("チャット " + chatId, describe(e));
             }
         }
-        JsonObject result = new JsonObject();
-        result.addProperty("source", AppConfig.Source.TEAMS_CHAT.key());
-        result.addProperty("since", since.toString());
-        result.add("chats", chatsOut);
-        return result;
+        return chatsOut;
     }
 
     /** ユーザーが参加しているチャットの一覧を取得する (GET /users/{user-id}/chats)。 */

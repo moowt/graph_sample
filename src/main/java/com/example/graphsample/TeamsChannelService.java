@@ -55,23 +55,22 @@ public final class TeamsChannelService {
     /**
      * 対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得する。
      *
-     * <p>結果は次の形の JSON。{@code messages} には、Graph API が返したメッセージを
+     * <p>結果は、チーム → チャネル → メッセージの階層の JSON 配列。{@code messages} には、Graph API が返したメッセージを
      * 投稿・返信の区別なく 1 件ずつ入れる (投稿に含まれる {@code replies} は取り除く。返信は {@code replyToId} で投稿とつながる)。
-     * 取得時点で削除済みのメッセージは含めない。
+     * 取得時点で削除済みのメッセージは含めない。チームにアクセスできない場合、そのチームは結果に含めない。
      *
      * <pre>
-     * {"source": "teams-channel", "since": "...",
-     *  "channels": [{"teamId": "...", "channelId": "...", "displayName": "...", "membershipType": "...",
-     *                "messages": [ ... ]}]}
+     * [{"teamId": "...",
+     *   "channels": [{"channelId": "...", "displayName": "...", "membershipType": "...", "messages": [ ... ]}]}]
      * </pre>
      *
      * @param teamIds 対象チームの ID
      * @param since   基準日時 (この日時以降に作成されたメッセージを取得する)
-     * @return 取得結果
+     * @return チームごとの取得結果
      * @throws ODataError 権限不足 (403) と見つからない (404) 以外のエラーを Graph API が返した場合
      */
-    public JsonObject fetchMessages(List<String> teamIds, Instant since) {
-        JsonArray channelsOut = new JsonArray();
+    public JsonArray fetchMessages(List<String> teamIds, Instant since) {
+        JsonArray teamsOut = new JsonArray();
         for (String teamId : teamIds) {
             List<JsonObject> channels;
             try {
@@ -83,12 +82,12 @@ public final class TeamsChannelService {
                 warnSkipped("チーム " + teamId, describe(e));
                 continue;
             }
+            JsonArray channelsOut = new JsonArray();
             for (JsonObject channel : channels) {
                 String channelId = channel.get("id").getAsString();
                 String displayName = stringOrNull(channel, "displayName");
                 try {
                     JsonObject out = new JsonObject();
-                    out.addProperty("teamId", teamId);
                     out.addProperty("channelId", channelId);
                     out.addProperty("displayName", displayName);
                     out.addProperty("membershipType", stringOrNull(channel, "membershipType"));
@@ -101,12 +100,12 @@ public final class TeamsChannelService {
                     warnSkipped("チャネル " + displayName + " (" + channelId + ")", describe(e));
                 }
             }
+            JsonObject team = new JsonObject();
+            team.addProperty("teamId", teamId);
+            team.add("channels", channelsOut);
+            teamsOut.add(team);
         }
-        JsonObject result = new JsonObject();
-        result.addProperty("source", AppConfig.Source.TEAMS_CHANNEL.key());
-        result.addProperty("since", since.toString());
-        result.add("channels", channelsOut);
-        return result;
+        return teamsOut;
     }
 
     /** チームのチャネルの一覧を取得する (GET /teams/{team-id}/channels)。 */

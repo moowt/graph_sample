@@ -307,9 +307,9 @@ RBAC for Applications ではフォルダー単位に絞れないため、必要�
 
 | 取得したいもの | API | 本サンプルの設定 |
 |---|---|---|
-| 受信トレイだけ | `GET /users/{UPN}/mailFolders/inbox/messages` | `search.folder=inbox` |
-| 送信済みアイテムだけ | `GET /users/{UPN}/mailFolders/sentitems/messages` | `search.folder=sentitems` |
-| 受信トレイのサブフォルダー | `GET /users/{UPN}/mailFolders/{サブフォルダーのID}/messages` | `search.folder=<サブフォルダーのID>` |
+| 受信トレイだけ | `GET /users/{UPN}/mailFolders/inbox/messages` | `mail.folder=inbox` |
+| 送信済みアイテムだけ | `GET /users/{UPN}/mailFolders/sentitems/messages` | `mail.folder=sentitems` |
+| 受信トレイのサブフォルダー | `GET /users/{UPN}/mailFolders/{サブフォルダーのID}/messages` | `mail.folder=<サブフォルダーのID>` |
 
 - **送信トレイと送信済みアイテムは別のフォルダー**: 送ったメールが入るのは「送信済みアイテム」(`sentitems`)。「送信トレイ」(`outbox`) は送信待ちのメールが一時的に入るフォルダーで、通常は空。
 - **サブフォルダーは名前で指定できない**: 次の 2 段階で取得する。

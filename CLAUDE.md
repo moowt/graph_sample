@@ -12,20 +12,20 @@ Microsoft Graph Java SDK v6 と Azure Identity を使用し、HTTP やトーク�
 
 ```bash
 mvn -q compile                                              # ビルド (Java 17 / maven.compiler.release=17)
-mvn -q compile exec:java                                    # 実行 (./config.properties の source と search.* に従い取得)
+mvn -q compile exec:java                                    # 実行 (./config.properties の source と mail.* / teams.* に従い取得)
 mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設定ファイル
 ```
 
 - テスト・Lint は未整備 (`src/test` なし、プラグインなし)。検証は実行して確認する。
 - Javadoc の確認: `mvn -B javadoc:javadoc -Dshow=public -DadditionalOptions=-Xdoclint:all` で警告が出ないこと (生成物 `target/reports` はコミット対象外)。
-- 実行にはカレントディレクトリの `config.properties` が必要 (`config.properties.example` をコピー。`.gitignore` 済みで、クライアントシークレット等を含むためコミットしない)。別ファイルは `--config PATH` (引数はこれのみ。取得対象は `source`、取得内容は `search.*` で指定する)。
+- 実行にはカレントディレクトリの `config.properties` が必要 (`config.properties.example` をコピー。`.gitignore` 済みで、クライアントシークレット等を含むためコミットしない)。別ファイルは `--config PATH` (引数はこれのみ。取得対象は `source`、取得内容は取得対象ごとの `mail.*` / `teams.*` で指定する)。
 - `exec:java` の出力をパイプで受けると表示が遅れることがある。その場合は Java で直接起動する:
   `mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt && java -cp target/classes:$(cat cp.txt) com.example.graphsample.App`
 - ログは slf4j-simple、既定レベル warn (`src/main/resources/simplelogger.properties`)。認証失敗時の `ClientAuthenticationException` には原因が載らず、`AADSTS` エラーコードは msal4j の WARN ログ行にだけ出る。
 
 ## アーキテクチャ
 
-処理の流れ: `App` → `AppConfig.load` (設定読込・検証。メールでは `search.*` を `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `source` に応じて `MailService` / `TeamsChannelService` / `TeamsChatService` で取得。
+処理の流れ: `App` → `AppConfig.load` (設定読込・検証。メールでは `mail.*` の検索条件を `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `source` に応じて `MailService`、または `TeamsChannelService` / `TeamsChatService` (Teams は指定したものだけ) で取得。
 
 設定は3つの直交する軸 (認証モード・接続先クラウド・取得対象) で決まり、いずれも `AppConfig` 内の enum で定義している。
 `AppConfig` は `cloud` / `authMode` / `credentials` (`Credentials`: アプリ登録と資格情報) / `source` と、取得対象ごとの設定 (`mail`: `MailSettings`、`teams`: `TeamsSettings`) で構成する。取得対象ごとの設定は、`source` に応じてどちらか一方だけが入る (もう一方は null)。
@@ -36,8 +36,8 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 | モード | 認証 | 呼ぶ API |
 |---|---|---|
 | `device-code` | 委任 (`DeviceCodeCredential`) | `/me/...` |
-| `client-secret` | アプリケーション (`ClientSecretCredential`) | `/users/{target.user}/...` |
-| `client-certificate` | アプリケーション (`ClientCertificateCredential`。PEM / PFX は拡張子で `CertificateFormat` が判定) | `/users/{target.user}/...` |
+| `client-secret` | アプリケーション (`ClientSecretCredential`) | `/users/{mail.user}/...` |
+| `client-certificate` | アプリケーション (`ClientCertificateCredential`。PEM / PFX は拡張子で `CertificateFormat` が判定) | `/users/{mail.user}/...` |
 
 - 個人 Microsoft アカウントは委任のみ対応 (`tenant.id=consumers`)。アプリケーションアクセス (`AuthMode.isApplication()` が true のモード) では `consumers`/`common`/`organizations` を起動時に拒否する。
 - モードを追加する場合、`AppConfig.loadCredentials`・`GraphClientFactory.create`・`MailService.create` の `switch` 式 (default なし) を更新する。漏れるとコンパイルエラーになる。
@@ -55,21 +55,24 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 
 **取得対象 `source` (`AppConfig.Source`、既定 `mail`)**
 
-| 取得対象 | 対象の指定 | 処理 |
-|---|---|---|
-| `mail` | `target.user` (委任アクセスでは `/me`) | `MailService` |
-| `teams-channel` | `target.teams` (チーム ID のカンマ区切り) と基準日時 (`search.since` / `search.days`) | `TeamsChannelService` |
-| `teams-chat` | `target.users` (ユーザー ID / UPN のカンマ区切り) と基準日時 (`search.since` / `search.days`) | `TeamsChatService` |
+設定キーは取得対象ごとの名前空間 (`mail.*` / `teams.*`) に分かれる。
 
+| 取得対象 | 設定 | 処理 |
+|---|---|---|
+| `mail` | `mail.user` (委任アクセスでは使わず `/me`)、検索条件 `mail.folder` / `mail.days` / `mail.since` / `mail.until` / `mail.order` / `mail.top` / `mail.message-id` | `MailService` |
+| `teams` | `teams.channel.team-ids` (チャネルを取得するチーム ID)、`teams.chat.users` (チャットを取得するユーザー ID / UPN)、基準日時 `teams.since` / `teams.days` | `TeamsChannelService` / `TeamsChatService` |
+
+- Teams は、`teams.channel.team-ids` と `teams.chat.users` のうち指定したものだけを取得する (少なくとも一方は必須。`TeamsSettings.fetchesChannels()` / `fetchesChats()`)。結果は `App.fetchTeams` で 1 つの JSON にまとめる。
 - Teams はアプリケーションアクセスのみ対応 (`device-code` との組み合わせは `AppConfig.load` で拒否する)。
 - 取得対象を追加する場合、`AppConfig.load` と `App.main` の `switch` 式 (default なし) を両方更新する。
+- Teams の出力は `{"source": "teams", "since", "teams": [...], "chats": [...]}`。指定しなかった方のキーは出さない。
 
 **メール取得と出力 (`MailService` / `App`)**
 
 - 出力は Graph の応答 JSON をそのまま Gson で整形したもの (`serializeNulls` で値が null の項目も出す)。SDK のモデルには変換せず、SDK でリクエストを組み立てて (`toGetRequestInformation`)、`GraphJsonClient` (`RequestAdapter.sendPrimitive(..., InputStream.class)`) で生の応答を受け取る。エラー応答は `GraphJsonClient` の `ERROR_MAPPING` で `ODataError` 例外に変換している。
 - 標準出力は JSON 専用。メールボックス名・絞り込み条件・デバイスコードの案内は標準エラー出力に出す (`System.out` に補足情報を足さない)。
 - 一覧は `LIST_SELECT` で `$select` を絞っている。個別取得は `$select` なし (全プロパティ)。本文は `Prefer: outlook.body-content-type="text"` でテキスト形式。
-- 一覧の検索条件は `MailSearchCriteria` (ビルダー) に集約し、`$filter` / `$orderby` / `$top` とフォルダーへの変換もここで行う。設定ファイルの `search.*` は `AppConfig.loadSearchCriteria()` で変換するだけ。条件を増やすときは `MailSearchCriteria` に追加し、対応する `search.*` キーを足す。`search.message-id` を指定すると一覧ではなく個別取得になる。
+- 一覧の検索条件は `MailSearchCriteria` (ビルダー) に集約し、`$filter` / `$orderby` / `$top` とフォルダーへの変換もここで行う。設定ファイルの `mail.*` の検索条件は `AppConfig.loadSearchCriteria()` で変換するだけ。条件を増やすときは `MailSearchCriteria` に追加し、対応する `mail.*` キーを足す。`mail.message-id` を指定すると一覧ではなく個別取得になる。
 - メールの日時は `receivedDateTime` に統一している (受信メールは受信日時、送信済みメールは送信日時が入る。Graph に受信・送信をまとめた専用の日時プロパティはない)。
 - `$filter` と `$orderby` を併用するときは、`$orderby` のプロパティが `$filter` にも含まれていないと Graph が `400 InefficientFilter` を返す。並び順を別プロパティにする場合は注意。
 - 一覧は1リクエスト (最大100件) のみ。ページングとトークンの永続キャッシュは未実装 (実行ごとにサインインが必要)。
@@ -78,7 +81,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 
 - 処理の考え方は `docs/teams-message-retrieval-design.md`。中国版と共通の API (一覧をたどるもの) だけを使い、一括エクスポート・delta・変更通知は使わない。
 - 投稿の一覧 (`$top=50&$expand=replies`) は、スレッド内の投稿・返信の `createdDateTime` の最大値の新しい順に返る (公式ドキュメントの説明とは異なり、検証で確認)。この値が基準日時より前のスレッドが出たら取得をやめる。止める条件に `lastModifiedDateTime` を使わない (編集・リアクションで更新されるが並び順は変わらない)。
-- 出力は `{"source", "since", "channels": [{"teamId", "channelId", "displayName", "membershipType", "messages": [...]}]}`。`messages` は Graph のメッセージをそのまま入れ、投稿・返信を平坦に並べる (投稿の `replies` は取り除く)。基準日時以降に作成され、削除されていないものだけを出す。編集・削除・リアクションの変化は拾わない。
+- 出力 (`teams` キーの値) は、チーム → チャネル → メッセージの階層の配列 `[{"teamId", "channels": [{"channelId", "displayName", "membershipType", "messages": [...]}]}]`。チャネルの一覧は標準・プライベート・共有をすべて含み、読めないチャネルはスキップする。`messages` は Graph のメッセージをそのまま入れ、投稿・返信を平坦に並べる (投稿の `replies` は取り除く)。基準日時以降に作成され、削除されていないものだけを出す。編集・削除・リアクションの変化は拾わない。
 - すべての API に `Prefer: include-unknown-enum-members` を付ける (付けないとシステムメッセージが `unknownFutureValue` になる)。
 - ページングは `GraphJsonClient.listAll` / `forEachPage` (途中でやめる場合) で行う。次のページのリクエストは、`@odata.nextLink` を各リクエストビルダーの `withUrl(...)` に渡して組み立てる関数として渡す。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
 - 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。Prefer ヘッダーの付与・JSON の値の取り出し・スキップするエラーの判定 (`isForbiddenOrNotFound`) は、Teams に限らない Graph 共通の処理として `GraphJsonClient` の static メソッドにまとめている。
@@ -87,7 +90,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 
 - 対象ユーザーごとにチャットの一覧 (`/users/{id}/chats`) を取り、チャット ID で重複を除いてから、チャットごとにメッセージを取得する。
 - メッセージは `$orderby=lastModifiedDateTime desc&$filter=lastModifiedDateTime gt {基準日時}` で API 側で絞り込む (`$orderby` と `$filter` は同じプロパティにする。`createdDateTime` は `gt` を使えない)。チャネルと異なり、既存のメッセージの編集・削除・リアクションも返る。削除済みも除外せず出力する。
-- 出力は `{"source", "since", "chats": [{"chatId", "chatType", "topic", "messages": [...]}]}`。
+- 出力 (`chats` キーの値) は `[{"chatId", "chatType", "topic", "messages": [...]}]`。
 - 他テナントのチャット (`tenantId` が `tenant.id` と異なる) は除外する (`tenant.id` が GUID の場合のみ判定)。403 / 404 はスキップして標準エラー出力に表示する。
 
 ## 注意点
