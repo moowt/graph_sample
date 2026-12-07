@@ -20,7 +20,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - Javadoc の確認: `mvn -B javadoc:javadoc -Dshow=public -DadditionalOptions=-Xdoclint:all` で警告が出ないこと (生成物 `target/reports` はコミット対象外)。
 - 実行にはカレントディレクトリの `config.properties` が必要 (`config.properties.example` をコピー。`.gitignore` 済みで、クライアントシークレット等を含むためコミットしない)。別ファイルは `--config PATH` (引数はこれのみ。取得内容はすべて `search.*` で指定する)。
 - `exec:java` の出力をパイプで受けると表示が遅れることがある。その場合は Java で直接起動する:
-  `mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt && java -cp target/classes:$(cat cp.txt) com.example.graphmail.App`
+  `mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt && java -cp target/classes:$(cat cp.txt) com.example.graphsample.App`
 - ログは slf4j-simple、既定レベル warn (`src/main/resources/simplelogger.properties`)。認証失敗時の `ClientAuthenticationException` には原因が載らず、`AADSTS` エラーコードは msal4j の WARN ログ行にだけ出る。
 
 ## アーキテクチャ
@@ -53,7 +53,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 
 **メール取得と出力 (`MailService` / `App`)**
 
-- 出力は Graph の応答 JSON をそのまま Gson で整形したもの。SDK のモデルには変換せず、SDK でリクエストを組み立てて (`toGetRequestInformation`)、`RequestAdapter.sendPrimitive(..., InputStream.class)` で生の応答を受け取る。エラー応答は `ERROR_MAPPING` で `ODataError` 例外に変換している。
+- 出力は Graph の応答 JSON をそのまま Gson で整形したもの。SDK のモデルには変換せず、SDK でリクエストを組み立てて (`toGetRequestInformation`)、`GraphJsonClient` (`RequestAdapter.sendPrimitive(..., InputStream.class)`) で生の応答を受け取る。エラー応答は `GraphJsonClient` の `ERROR_MAPPING` で `ODataError` 例外に変換している。
 - 標準出力は JSON 専用。メールボックス名・絞り込み条件・デバイスコードの案内は標準エラー出力に出す (`System.out` に補足情報を足さない)。
 - 一覧は `LIST_SELECT` で `$select` を絞っている。個別取得は `$select` なし (全プロパティ)。本文は `Prefer: outlook.body-content-type="text"` でテキスト形式。
 - 一覧の検索条件は `MailSearchCriteria` (ビルダー) に集約し、`$filter` / `$orderby` / `$top` とフォルダーへの変換もここで行う。設定ファイルの `search.*` は `AppConfig.loadSearchCriteria()` で変換するだけ。条件を増やすときは `MailSearchCriteria` に追加し、対応する `search.*` キーを足す。`search.message-id` を指定すると一覧ではなく個別取得になる。

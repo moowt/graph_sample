@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.example</groupId>
-    <artifactId>graph-mail-sample</artifactId>
+    <artifactId>graph-sample</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
@@ -52,7 +52,7 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.5.1</version>
                 <configuration>
-                    <mainClass>com.example.graphmail.App</mainClass>
+                    <mainClass>com.example.graphsample.App</mainClass>
                 </configuration>
             </plugin>
         </plugins>

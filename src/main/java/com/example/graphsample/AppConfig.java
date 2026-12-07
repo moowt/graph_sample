@@ -1,4 +1,4 @@
-package com.example.graphmail;
+package com.example.graphsample;
 
 import java.io.IOException;
 import java.io.InputStream;

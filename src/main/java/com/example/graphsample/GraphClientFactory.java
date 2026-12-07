@@ -1,7 +1,7 @@
-package com.example.graphmail;
+package com.example.graphsample;
 
 import com.azure.core.credential.TokenCredential;
-import com.example.graphmail.AppConfig.Cloud;
+import com.example.graphsample.AppConfig.Cloud;
 import com.azure.identity.ClientCertificateCredentialBuilder;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DeviceCodeCredentialBuilder;

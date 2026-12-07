@@ -1,4 +1,4 @@
-package com.example.graphmail;
+package com.example.graphsample;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
