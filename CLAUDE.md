@@ -79,7 +79,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - 出力は `{"source", "since", "channels": [{"teamId", "channelId", "displayName", "membershipType", "messages": [...]}]}`。`messages` は Graph のメッセージをそのまま入れ、投稿・返信を平坦に並べる (投稿の `replies` は取り除く)。基準日時以降に作成され、削除されていないものだけを出す。編集・削除・リアクションの変化は拾わない。
 - すべての API に `Prefer: include-unknown-enum-members` を付ける (付けないとシステムメッセージが `unknownFutureValue` になる)。
 - ページングは `@odata.nextLink` を各リクエストビルダーの `withUrl(...)` に渡してたどる。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
-- 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。Prefer ヘッダーの付与・スキップの判定と表示は `TeamsSupport` に共通化している。
+- 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。Prefer ヘッダーの付与・JSON の値の取り出し・スキップするエラーの判定 (`isForbiddenOrNotFound`) は、Teams に限らない Graph 共通の処理として `GraphJsonClient` の static メソッドにまとめている。
 
 **Teams のチャットメッセージ取得 (`TeamsChatService`)**
 

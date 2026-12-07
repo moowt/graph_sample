@@ -13,10 +13,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-import static com.example.graphsample.TeamsSupport.isSkippable;
-import static com.example.graphsample.TeamsSupport.preferUnknownEnumMembers;
-import static com.example.graphsample.TeamsSupport.stringOrNull;
-import static com.example.graphsample.TeamsSupport.warnSkipped;
+import static com.example.graphsample.GraphJsonClient.describe;
+import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
+import static com.example.graphsample.GraphJsonClient.preferUnknownEnumMembers;
+import static com.example.graphsample.GraphJsonClient.stringOrNull;
 
 /**
  * Teams のチャネルメッセージ取得処理。
@@ -75,10 +75,10 @@ public final class TeamsChannelService {
             try {
                 channels = listChannels(teamId);
             } catch (ODataError e) {
-                if (!isSkippable(e)) {
+                if (!isForbiddenOrNotFound(e)) {
                     throw e;
                 }
-                warnSkipped("チーム " + teamId, e);
+                warnSkipped("チーム " + teamId, describe(e));
                 continue;
             }
             for (JsonObject channel : channels) {
@@ -93,10 +93,10 @@ public final class TeamsChannelService {
                     out.add("messages", fetchChannelMessages(teamId, channelId, since));
                     channelsOut.add(out);
                 } catch (ODataError e) {
-                    if (!isSkippable(e)) {
+                    if (!isForbiddenOrNotFound(e)) {
                         throw e;
                     }
-                    warnSkipped("チャネル " + displayName + " (" + channelId + ")", e);
+                    warnSkipped("チャネル " + displayName + " (" + channelId + ")", describe(e));
                 }
             }
         }
@@ -218,5 +218,10 @@ public final class TeamsChannelService {
 
     private static Instant createdDateTime(JsonObject message) {
         return Instant.parse(message.get("createdDateTime").getAsString());
+    }
+
+    /** スキップした対象と理由を標準エラー出力に表示する。 */
+    private static void warnSkipped(String target, String reason) {
+        System.err.println("スキップ: " + target + " (" + reason + ")");
     }
 }

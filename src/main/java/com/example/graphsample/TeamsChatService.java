@@ -14,10 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import static com.example.graphsample.TeamsSupport.isSkippable;
-import static com.example.graphsample.TeamsSupport.preferUnknownEnumMembers;
-import static com.example.graphsample.TeamsSupport.stringOrNull;
-import static com.example.graphsample.TeamsSupport.warnSkipped;
+import static com.example.graphsample.GraphJsonClient.describe;
+import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
+import static com.example.graphsample.GraphJsonClient.preferUnknownEnumMembers;
+import static com.example.graphsample.GraphJsonClient.stringOrNull;
 
 /**
  * Teams のチャットメッセージ取得処理。
@@ -80,10 +80,10 @@ public final class TeamsChatService {
                     chats.putIfAbsent(chat.get("id").getAsString(), chat);
                 }
             } catch (ODataError e) {
-                if (!isSkippable(e)) {
+                if (!isForbiddenOrNotFound(e)) {
                     throw e;
                 }
-                warnSkipped("ユーザー " + userId, e);
+                warnSkipped("ユーザー " + userId, describe(e));
             }
         }
 
@@ -103,10 +103,10 @@ public final class TeamsChatService {
                 out.add("messages", fetchChatMessages(chatId, since));
                 chatsOut.add(out);
             } catch (ODataError e) {
-                if (!isSkippable(e)) {
+                if (!isForbiddenOrNotFound(e)) {
                     throw e;
                 }
-                warnSkipped("チャット " + chatId, e);
+                warnSkipped("チャット " + chatId, describe(e));
             }
         }
         JsonObject result = new JsonObject();
@@ -156,5 +156,10 @@ public final class TeamsChatService {
                     : messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
         }
         return out;
+    }
+
+    /** スキップした対象と理由を標準エラー出力に表示する。 */
+    private static void warnSkipped(String target, String reason) {
+        System.err.println("スキップ: " + target + " (" + reason + ")");
     }
 }

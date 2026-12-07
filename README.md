@@ -17,12 +17,11 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `App.java` | エントリーポイント。設定の取得対象 (`source`) に応じて取得を行い、応答 JSON を出力 |
 | `AppConfig.java` | `config.properties` の読み込み・検証 (認証・接続先・取得対象・取得内容)、接続先クラウド (グローバル版 / 中国版) の定義 |
 | `GraphClientFactory.java` | 資格情報 (シークレット / 証明書)・接続先クラウドに応じた `GraphServiceClient` の生成 |
-| `GraphJsonClient.java` | Graph API を呼び、応答 JSON をそのまま受け取る共通処理 |
+| `GraphJsonClient.java` | Graph API を呼び、応答 JSON をそのまま受け取る共通処理 (ページング・Prefer ヘッダー・エラー判定の補助を含む) |
 | `MailService.java` | メール取得 (`/users/{target.user}` のメールボックスを読む。委任アクセスでは `/me`) |
 | `MailSearchCriteria.java` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
 | `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
 | `TeamsChatService.java` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
-| `TeamsSupport.java` | Teams の取得処理で共通に使う小さな処理 (Prefer ヘッダー・スキップの判定と表示) |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 
