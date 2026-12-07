@@ -39,10 +39,11 @@ public final class App {
             AppConfig config = AppConfig.load(parseConfigPath(args));
 
             GraphServiceClient client = GraphClientFactory.create(config);
+            GraphJsonClient graph = new GraphJsonClient(client.getRequestAdapter());
             JsonElement result = switch (config.source()) {
-                case MAIL -> fetchMail(client, config);
-                case TEAMS_CHANNEL -> fetchTeamsChannelMessages(client, config);
-                case TEAMS_CHAT -> fetchTeamsChatMessages(client, config);
+                case MAIL -> fetchMail(client, graph, config.authMode(), config.mail());
+                case TEAMS_CHANNEL -> fetchTeamsChannelMessages(client, graph, config.teams());
+                case TEAMS_CHAT -> fetchTeamsChatMessages(client, graph, config.teams(), config.credentials().tenantId());
             };
             System.out.println(PRETTY.toJson(result));
         } catch (ODataError e) {
@@ -67,32 +68,35 @@ public final class App {
     }
 
     /** メールの一覧または個別取得の応答 JSON を返す。 */
-    private static JsonElement fetchMail(GraphServiceClient client, AppConfig config) {
-        MailService mail = MailService.create(client, config);
+    private static JsonElement fetchMail(GraphServiceClient client, GraphJsonClient graph,
+                                         AppConfig.AuthMode authMode, AppConfig.MailSettings settings) {
+        MailService mail = MailService.create(client, graph, authMode, settings.targetUser());
         System.err.println("メールボックス: " + mail.describeMailbox());
         String json;
-        if (config.messageId() != null) {
-            System.err.println("個別取得: " + config.messageId());
-            json = mail.getMessageJson(config.messageId());
+        if (settings.messageId() != null) {
+            System.err.println("個別取得: " + settings.messageId());
+            json = mail.getMessageJson(settings.messageId());
         } else {
-            System.err.println("検索条件: " + config.searchCriteria());
-            json = mail.listMessagesJson(config.searchCriteria());
+            System.err.println("検索条件: " + settings.searchCriteria());
+            json = mail.listMessagesJson(settings.searchCriteria());
         }
         return JsonParser.parseString(json);
     }
 
     /** 対象チームのチャネルメッセージを取得し、まとめた JSON を返す。 */
-    private static JsonElement fetchTeamsChannelMessages(GraphServiceClient client, AppConfig config) {
-        System.err.println("対象チーム: " + String.join(", ", config.targetTeams()));
-        System.err.println("基準日時: " + config.teamsSince() + " (この日時以降に作成されたメッセージ)");
-        return new TeamsChannelService(client).fetchMessages(config.targetTeams(), config.teamsSince());
+    private static JsonElement fetchTeamsChannelMessages(GraphServiceClient client, GraphJsonClient graph,
+                                                         AppConfig.TeamsSettings settings) {
+        System.err.println("対象チーム: " + String.join(", ", settings.targetIds()));
+        System.err.println("基準日時: " + settings.since() + " (この日時以降に作成されたメッセージ)");
+        return new TeamsChannelService(client, graph).fetchMessages(settings.targetIds(), settings.since());
     }
 
     /** 対象ユーザーのチャットメッセージを取得し、まとめた JSON を返す。 */
-    private static JsonElement fetchTeamsChatMessages(GraphServiceClient client, AppConfig config) {
-        System.err.println("対象ユーザー: " + String.join(", ", config.targetUsers()));
-        System.err.println("基準日時: " + config.teamsSince() + " (この日時より後に更新されたメッセージ)");
-        return new TeamsChatService(client, config.tenantId()).fetchMessages(config.targetUsers(), config.teamsSince());
+    private static JsonElement fetchTeamsChatMessages(GraphServiceClient client, GraphJsonClient graph,
+                                                      AppConfig.TeamsSettings settings, String tenantId) {
+        System.err.println("対象ユーザー: " + String.join(", ", settings.targetIds()));
+        System.err.println("基準日時: " + settings.since() + " (この日時より後に更新されたメッセージ)");
+        return new TeamsChatService(client, graph, tenantId).fetchMessages(settings.targetIds(), settings.since());
     }
 
     private static Path parseConfigPath(String[] args) {

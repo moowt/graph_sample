@@ -2,6 +2,7 @@ package com.example.graphsample;
 
 import com.azure.core.credential.TokenCredential;
 import com.example.graphsample.AppConfig.Cloud;
+import com.example.graphsample.AppConfig.Credentials;
 import com.azure.identity.ClientCertificateCredentialBuilder;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DeviceCodeCredentialBuilder;
@@ -25,11 +26,12 @@ public final class GraphClientFactory {
      */
     public static GraphServiceClient create(AppConfig config) {
         Cloud cloud = config.cloud();
+        Credentials credentials = config.credentials();
         GraphServiceClient client = switch (config.authMode()) {
             case DEVICE_CODE -> {
                 TokenCredential credential = new DeviceCodeCredentialBuilder()
-                        .clientId(config.clientId())
-                        .tenantId(config.tenantId())
+                        .clientId(credentials.clientId())
+                        .tenantId(credentials.tenantId())
                         .authorityHost(cloud.authorityHost())
                         // 表示されたURLをブラウザで開き、コードを入力してサインインする。
                         // 標準出力は JSON 専用にするため、標準エラー出力に出す
@@ -39,9 +41,9 @@ public final class GraphClientFactory {
             }
             case CLIENT_SECRET -> {
                 TokenCredential credential = new ClientSecretCredentialBuilder()
-                        .clientId(config.clientId())
-                        .tenantId(config.tenantId())
-                        .clientSecret(config.clientSecret())
+                        .clientId(credentials.clientId())
+                        .tenantId(credentials.tenantId())
+                        .clientSecret(credentials.clientSecret())
                         .authorityHost(cloud.authorityHost())
                         .build();
                 yield applicationClient(credential, cloud);
@@ -49,16 +51,16 @@ public final class GraphClientFactory {
             case CLIENT_CERTIFICATE -> {
                 // 証明書の秘密鍵で署名したアサーションを送る (秘密鍵そのものは送信しない)
                 ClientCertificateCredentialBuilder builder = new ClientCertificateCredentialBuilder()
-                        .clientId(config.clientId())
-                        .tenantId(config.tenantId())
+                        .clientId(credentials.clientId())
+                        .tenantId(credentials.tenantId())
                         .authorityHost(cloud.authorityHost());
-                String path = config.certificatePath().toString();
-                switch (CertificateFormat.of(config.certificatePath())) {
+                String path = credentials.certificatePath().toString();
+                switch (CertificateFormat.of(credentials.certificatePath())) {
                     case PEM -> builder.pemCertificate(path);
                     case PFX -> {
                         builder.pfxCertificate(path);
-                        if (config.certificatePassword() != null) {
-                            builder.clientCertificatePassword(config.certificatePassword());
+                        if (credentials.certificatePassword() != null) {
+                            builder.clientCertificatePassword(credentials.certificatePassword());
                         }
                     }
                 }

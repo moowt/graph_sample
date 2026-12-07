@@ -13,7 +13,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Graph API を呼び、応答 JSON をそのまま返す共通処理。
@@ -72,6 +76,45 @@ public final class GraphJsonClient {
      */
     public JsonObject sendForObject(RequestInformation request) {
         return JsonParser.parseString(send(request)).getAsJsonObject();
+    }
+
+    /**
+     * 一覧 API のページを {@code @odata.nextLink} で順にたどり、各ページの応答を {@code handler} に渡す。
+     * {@code handler} が false を返すと、そこで取得をやめる。
+     *
+     * @param first    1 ページ目のリクエスト
+     * @param nextPage 次のページの URL からリクエストを組み立てる関数 (リクエストビルダーの {@code withUrl(...)} を使う)
+     * @param handler  ページの応答を受け取る処理。続けるなら true、やめるなら false を返す
+     * @throws ODataError Graph API がエラーを返した場合
+     */
+    public void forEachPage(RequestInformation first, Function<String, RequestInformation> nextPage,
+                            Predicate<JsonObject> handler) {
+        RequestInformation request = first;
+        while (request != null) {
+            JsonObject page = sendForObject(request);
+            if (!handler.test(page)) {
+                return;
+            }
+            String next = nextLink(page);
+            request = next == null ? null : nextPage.apply(next);
+        }
+    }
+
+    /**
+     * 一覧 API の全ページをたどり、{@code value} 配列の要素をすべて返す。
+     *
+     * @param first    1 ページ目のリクエスト
+     * @param nextPage 次のページの URL からリクエストを組み立てる関数 (リクエストビルダーの {@code withUrl(...)} を使う)
+     * @return 全ページの {@code value} の要素
+     * @throws ODataError Graph API がエラーを返した場合
+     */
+    public List<JsonObject> listAll(RequestInformation first, Function<String, RequestInformation> nextPage) {
+        List<JsonObject> result = new ArrayList<>();
+        forEachPage(first, nextPage, page -> {
+            page.getAsJsonArray("value").forEach(e -> result.add(e.getAsJsonObject()));
+            return true;
+        });
+        return result;
     }
 
     /**

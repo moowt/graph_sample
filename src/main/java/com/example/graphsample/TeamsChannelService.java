@@ -12,6 +12,7 @@ import com.microsoft.kiota.RequestInformation;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 import static com.example.graphsample.GraphJsonClient.describe;
 import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
@@ -43,11 +44,12 @@ public final class TeamsChannelService {
     /**
      * TeamsChannelService を生成する。
      *
-     * @param client Graph クライアント (アプリケーションアクセス)
+     * @param client Graph クライアント (アプリケーションアクセス。リクエストの組み立てに使う)
+     * @param graph  リクエストを送り、応答 JSON を受け取るクライアント
      */
-    public TeamsChannelService(GraphServiceClient client) {
+    public TeamsChannelService(GraphServiceClient client, GraphJsonClient graph) {
         this.client = client;
-        this.graph = new GraphJsonClient(client.getRequestAdapter());
+        this.graph = graph;
     }
 
     /**
@@ -114,15 +116,8 @@ public final class TeamsChannelService {
             req.queryParameters.select = CHANNEL_SELECT;
             preferUnknownEnumMembers(req.headers);
         });
-        List<JsonObject> result = new ArrayList<>();
-        while (request != null) {
-            JsonObject page = graph.sendForObject(request);
-            page.getAsJsonArray("value").forEach(c -> result.add(c.getAsJsonObject()));
-            String next = GraphJsonClient.nextLink(page);
-            request = next == null ? null
-                    : channels.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
-        }
-        return result;
+        return graph.listAll(request,
+                next -> channels.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)));
     }
 
     /**
@@ -137,32 +132,31 @@ public final class TeamsChannelService {
             preferUnknownEnumMembers(req.headers);
         });
         JsonArray out = new JsonArray();
-        while (request != null) {
-            JsonObject page = graph.sendForObject(request);
-            for (JsonElement element : page.getAsJsonArray("value")) {
-                JsonObject root = element.getAsJsonObject();
-                List<JsonObject> replies = expandedReplies(root);
-                // スレッドの並び順の基準 (投稿・返信の作成日時の最大値) が基準日時より前なら、以降のスレッドもすべて古い
-                if (latestCreated(root, replies).isBefore(since)) {
-                    return out;
-                }
-                String repliesNext = stringOrNull(root, "replies@odata.nextLink");
-                if (repliesNext != null) {
-                    replies.addAll(fetchRemainingReplies(messages, root.get("id").getAsString(), repliesNext));
-                }
-                if (isTarget(root, since)) {
-                    out.add(withoutReplies(root));
-                }
-                for (JsonObject reply : replies) {
-                    if (isTarget(reply, since)) {
-                        out.add(reply);
+        graph.forEachPage(request,
+                next -> messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)),
+                page -> {
+                    for (JsonElement element : page.getAsJsonArray("value")) {
+                        JsonObject root = element.getAsJsonObject();
+                        List<JsonObject> replies = expandedReplies(root);
+                        // スレッドの並び順の基準 (投稿・返信の作成日時の最大値) が基準日時より前なら、以降のスレッドもすべて古い
+                        if (latestCreated(root, replies).isBefore(since)) {
+                            return false;
+                        }
+                        String repliesNext = stringOrNull(root, "replies@odata.nextLink");
+                        if (repliesNext != null) {
+                            replies.addAll(fetchRemainingReplies(messages, root.get("id").getAsString(), repliesNext));
+                        }
+                        if (isTarget(root, since)) {
+                            out.add(withoutReplies(root));
+                        }
+                        for (JsonObject reply : replies) {
+                            if (isTarget(reply, since)) {
+                                out.add(reply);
+                            }
+                        }
                     }
-                }
-            }
-            String next = GraphJsonClient.nextLink(page);
-            request = next == null ? null
-                    : messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
-        }
+                    return true;
+                });
         return out;
     }
 
@@ -179,15 +173,9 @@ public final class TeamsChannelService {
     /** 返信が 200 件を超える投稿について、残りの返信を replies@odata.nextLink からたどる。 */
     private List<JsonObject> fetchRemainingReplies(MessagesRequestBuilder messages, String rootId, String nextLink) {
         RepliesRequestBuilder replies = messages.byChatMessageId(rootId).replies();
-        List<JsonObject> result = new ArrayList<>();
-        String next = nextLink;
-        while (next != null) {
-            JsonObject page = graph.sendForObject(
-                    replies.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)));
-            page.getAsJsonArray("value").forEach(r -> result.add(r.getAsJsonObject()));
-            next = GraphJsonClient.nextLink(page);
-        }
-        return result;
+        Function<String, RequestInformation> page =
+                url -> replies.withUrl(url).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
+        return graph.listAll(page.apply(nextLink), page);
     }
 
     /** スレッド内で最後に投稿・返信が作成された日時。 */

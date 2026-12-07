@@ -8,7 +8,6 @@ import com.microsoft.graph.serviceclient.GraphServiceClient;
 import com.microsoft.graph.users.item.chats.ChatsRequestBuilder;
 import com.microsoft.kiota.RequestInformation;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,12 +45,13 @@ public final class TeamsChatService {
     /**
      * TeamsChatService を生成する。
      *
-     * @param client   Graph クライアント (アプリケーションアクセス)
+     * @param client   Graph クライアント (アプリケーションアクセス。リクエストの組み立てに使う)
+     * @param graph    リクエストを送り、応答 JSON を受け取るクライアント
      * @param tenantId 自テナントの ID (他テナントのチャットの除外に使う。GUID でない場合は除外しない)
      */
-    public TeamsChatService(GraphServiceClient client, String tenantId) {
+    public TeamsChatService(GraphServiceClient client, GraphJsonClient graph, String tenantId) {
         this.client = client;
-        this.graph = new GraphJsonClient(client.getRequestAdapter());
+        this.graph = graph;
         this.tenantId = GUID.matcher(tenantId).matches() ? tenantId : null;
     }
 
@@ -123,15 +123,8 @@ public final class TeamsChatService {
             req.queryParameters.top = PAGE_SIZE;
             preferUnknownEnumMembers(req.headers);
         });
-        List<JsonObject> result = new ArrayList<>();
-        while (request != null) {
-            JsonObject page = graph.sendForObject(request);
-            page.getAsJsonArray("value").forEach(c -> result.add(c.getAsJsonObject()));
-            String next = GraphJsonClient.nextLink(page);
-            request = next == null ? null
-                    : chats.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
-        }
-        return result;
+        return graph.listAll(request,
+                next -> chats.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)));
     }
 
     /**
@@ -148,13 +141,9 @@ public final class TeamsChatService {
             preferUnknownEnumMembers(req.headers);
         });
         JsonArray out = new JsonArray();
-        while (request != null) {
-            JsonObject page = graph.sendForObject(request);
-            page.getAsJsonArray("value").forEach(out::add);
-            String next = GraphJsonClient.nextLink(page);
-            request = next == null ? null
-                    : messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
-        }
+        graph.listAll(request,
+                next -> messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)))
+                .forEach(out::add);
         return out;
     }
 

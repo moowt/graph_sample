@@ -28,6 +28,8 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 処理の流れ: `App` → `AppConfig.load` (設定読込・検証。メールでは `search.*` を `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `source` に応じて `MailService` / `TeamsChannelService` / `TeamsChatService` で取得。
 
 設定は3つの直交する軸 (認証モード・接続先クラウド・取得対象) で決まり、いずれも `AppConfig` 内の enum で定義している。
+`AppConfig` は `cloud` / `authMode` / `credentials` (`Credentials`: アプリ登録と資格情報) / `source` と、取得対象ごとの設定 (`mail`: `MailSettings`、`teams`: `TeamsSettings`) で構成する。取得対象ごとの設定は、`source` に応じてどちらか一方だけが入る (もう一方は null)。
+`GraphJsonClient` は `App` で 1 つ作り、各サービスに渡す (サービスの中では作らない)。
 
 **認証モード `auth.mode` (`AppConfig.AuthMode`)**
 
@@ -38,7 +40,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 | `client-certificate` | アプリケーション (`ClientCertificateCredential`。PEM / PFX は拡張子で `CertificateFormat` が判定) | `/users/{target.user}/...` |
 
 - 個人 Microsoft アカウントは委任のみ対応 (`tenant.id=consumers`)。アプリケーションアクセス (`AuthMode.isApplication()` が true のモード) では `consumers`/`common`/`organizations` を起動時に拒否する。
-- モードを追加する場合、`GraphClientFactory.create` と `MailService.create` の `switch` 式 (default なし) を両方更新する。漏れるとコンパイルエラーになる。
+- モードを追加する場合、`AppConfig.loadCredentials`・`GraphClientFactory.create`・`MailService.create` の `switch` 式 (default なし) を更新する。漏れるとコンパイルエラーになる。
 - SDK 6.x では `client.me()` も `client.users().byUserId(id)` も `UserItemRequestBuilder` を返す。`MailService` はこれを利用し、取得処理を共通化している。モードによって変わるのは、対象メールボックスとその表示名の取り方だけ。
 
 **接続先クラウド `cloud` (`AppConfig.Cloud`、既定 `global`)**
@@ -78,7 +80,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - 投稿の一覧 (`$top=50&$expand=replies`) は、スレッド内の投稿・返信の `createdDateTime` の最大値の新しい順に返る (公式ドキュメントの説明とは異なり、検証で確認)。この値が基準日時より前のスレッドが出たら取得をやめる。止める条件に `lastModifiedDateTime` を使わない (編集・リアクションで更新されるが並び順は変わらない)。
 - 出力は `{"source", "since", "channels": [{"teamId", "channelId", "displayName", "membershipType", "messages": [...]}]}`。`messages` は Graph のメッセージをそのまま入れ、投稿・返信を平坦に並べる (投稿の `replies` は取り除く)。基準日時以降に作成され、削除されていないものだけを出す。編集・削除・リアクションの変化は拾わない。
 - すべての API に `Prefer: include-unknown-enum-members` を付ける (付けないとシステムメッセージが `unknownFutureValue` になる)。
-- ページングは `@odata.nextLink` を各リクエストビルダーの `withUrl(...)` に渡してたどる。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
+- ページングは `GraphJsonClient.listAll` / `forEachPage` (途中でやめる場合) で行う。次のページのリクエストは、`@odata.nextLink` を各リクエストビルダーの `withUrl(...)` に渡して組み立てる関数として渡す。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
 - 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。Prefer ヘッダーの付与・JSON の値の取り出し・スキップするエラーの判定 (`isForbiddenOrNotFound`) は、Teams に限らない Graph 共通の処理として `GraphJsonClient` の static メソッドにまとめている。
 
 **Teams のチャットメッセージ取得 (`TeamsChatService`)**
@@ -92,7 +94,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 
 - クラス・public メソッドには日本語の Javadoc を書く (概要に加え、`@param` / `@return` / 主な `@throws`)。
 
-- `AppConfig` は record のため、自動生成される `toString()` に `clientSecret` / `certificatePassword` がそのまま含まれる。設定オブジェクトをログ出力しない。
+- 資格情報は `AppConfig.Credentials` にまとめ、`toString()` でクライアントシークレット・証明書のパスワードを伏せている。`Credentials` に秘密の値を足す場合は `toString()` も更新する。
 - 設定キーを追加・変更したら、README の設定表・設定例と `config.properties.example` も更新する。
 - README の手順はアプリケーションアクセス (`client-secret` / `client-certificate`) 前提で、アプリ登録・資格情報 (シークレット / 証明書) の作成・アクセス権の付与 (Entra ID の許可 / Exchange Online RBAC for Applications)・中国版の注意点・AADSTS エラーの対処表がある。`device-code` (`/me`) は README 末尾の付録で補足的に扱う (本編を `device-code` 主体の書き方に戻さない)。
 
