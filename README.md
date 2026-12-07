@@ -1,8 +1,9 @@
 # graph_sample
 
-Microsoft Graph API でメールを取得する Java サンプル (ローカル実行用 CLI)。
+Microsoft Graph API でメールと Teams のメッセージを取得する Java サンプル (ローカル実行用 CLI)。
 
 - **アプリケーションアクセス** (クライアント資格情報フロー) で、ユーザーのサインインなしに指定したメールボックスのメールを取得
+- 同じ仕組みで、指定したチームの **Teams のチャネルメッセージ** も取得可能 ([Teams のチャネルメッセージを取得する](#teams-のチャネルメッセージを取得する))
 - 取得対象のメールボックスは、Exchange Online の **RBAC for Applications** でテナント側から限定可能
 - 接続先を **グローバル版 / 中国版 (21Vianet)** で切り替え可能
 - 参考として、サインインしたユーザー自身のメールを取得する **委任アクセス** (`/me`) にも対応 ([付録](#付録-委任アクセス-me-でサインインしたユーザー自身のメールを取得する))
@@ -13,11 +14,13 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 
 | ファイル | 役割 |
 |---|---|
-| `App.java` | エントリーポイント。設定に応じて一覧 / 個別取得を行い、応答 JSON を出力 |
-| `AppConfig.java` | `config.properties` の読み込み・検証 (認証・接続先・取得内容)、接続先クラウド (グローバル版 / 中国版) の定義 |
+| `App.java` | エントリーポイント。設定の取得対象 (`source`) に応じて取得を行い、応答 JSON を出力 |
+| `AppConfig.java` | `config.properties` の読み込み・検証 (認証・接続先・取得対象・取得内容)、接続先クラウド (グローバル版 / 中国版) の定義 |
 | `GraphClientFactory.java` | 資格情報 (シークレット / 証明書)・接続先クラウドに応じた `GraphServiceClient` の生成 |
+| `GraphJsonClient.java` | Graph API を呼び、応答 JSON をそのまま受け取る共通処理 |
 | `MailService.java` | メール取得 (`/users/{target.user}` のメールボックスを読む。委任アクセスでは `/me`) |
 | `MailSearchCriteria.java` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
+| `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 
@@ -309,6 +312,80 @@ MailSearchCriteria criteria = MailSearchCriteria.builder()
         .build();
 
 String json = mailService.listMessagesJson(criteria);
+```
+
+## Teams のチャネルメッセージを取得する
+
+`source=teams-channel` を指定すると、`target.teams` のチームの全チャネルから、基準日時以降に作成された投稿・返信を取得します。
+アプリケーションアクセス (`client-secret` / `client-certificate`) でのみ使えます。
+処理の考え方は [Teams メッセージ取得の設計メモ](docs/teams-message-retrieval-design.md)、Teams の権限や API の全体像は [Teams データ取得の概要](docs/graph-teams-access-overview.md) を参照してください。
+
+### アクセス権の付与
+
+| 方法 | 設定 | 読める範囲 |
+|---|---|---|
+| Entra ID のアプリケーションの許可 (動作確認用) | アプリ登録の **API のアクセス許可** → Microsoft Graph → **アプリケーションの許可** で `Channel.ReadBasic.All` と `ChannelMessage.Read.All` を追加し、管理者の同意を与える | テナント内の全チーム |
+| RSC (本番推奨) | `ChannelSettings.Read.Group` と `ChannelMessage.Read.Group` を宣言した Teams アプリを作成し、対象のチームに追加する ([概要の 3.2](docs/graph-teams-access-overview.md) を参照)。アプリケーションの許可は付与しない | アプリを追加したチーム |
+
+- Teams アプリは、アプリ登録のクライアント ID に紐付ける。どちらの方法でも、アプリ登録と資格情報 (手順 1・2) は共通。
+- Teams を利用するには、チームのメンバーに Teams のライセンス (Teams を含むプラン) が割り当てられている必要がある。
+
+### 設定
+
+```properties
+source=teams-channel
+auth.mode=client-secret
+client.id=<クライアントID>
+tenant.id=<テナントID>
+client.secret=<シークレットの値>
+# 取得対象のチーム ID (カンマ区切りで複数指定可)
+target.teams=e01f82c1-0000-0000-0000-000000000000
+# 基準日時 (どちらか一方を指定。この日時以降に作成されたメッセージを取得する)
+search.since=2026-12-01
+# search.days=1
+```
+
+| キー | 説明 |
+|---|---|
+| `source` | `teams-channel` を指定する (既定は `mail`) |
+| `target.teams` | 取得対象のチーム ID (カンマ区切り)。チーム ID は、Teams の「チームへのリンクを取得」で得られる URL の `groupId` で確認できる |
+| `search.since` / `search.days` | 基準日時。どちらか一方が必須 (形式はメールと同じ)。その他の `search.*` と `target.user` は使わない |
+
+### 動作
+
+| 処理 | 呼び出す API |
+|---|---|
+| チャネルの一覧 | `GET /teams/{team-id}/channels` |
+| 投稿と返信の一覧 (新しい順) | `GET /teams/{team-id}/channels/{channel-id}/messages?$top=50&$expand=replies` |
+| 返信の続き (1 つの投稿の返信が 200 件を超える場合) | 投稿の `replies@odata.nextLink` |
+
+- 投稿の一覧は、スレッド内で最後に投稿・返信が作成された日時の新しい順に返るため、その日時が基準日時より前のスレッドが出たところで取得をやめる。
+- 基準日時以降に **作成された** 投稿・返信を出力する。作成後の編集・削除・リアクションの変化は拾わない。取得時点で削除済みのメッセージは出力しない。
+- 権限のないチャネル (アプリを追加していないプライベートチャネルなど) や存在しないチームは、スキップして標準エラー出力に表示する。
+- すべての API に `Prefer: include-unknown-enum-members` ヘッダーを付ける (システムメッセージや共有チャネルの種類を正しく受け取るため)。
+
+### 出力
+
+1 回の実行で複数の API を呼ぶため、結果を 1 つの JSON にまとめて出力します。
+`messages` には、Graph API が返したメッセージを、投稿・返信の区別なく 1 件ずつそのまま入れます (投稿に含まれる `replies` は取り除き、返信は `replyToId` で投稿とつながります)。
+
+```json
+{
+  "source": "teams-channel",
+  "since": "2026-12-01T00:00:00Z",
+  "channels": [
+    {
+      "teamId": "e01f82c1-...",
+      "channelId": "19:776e78c2...@thread.tacv2",
+      "displayName": "サンプル標準チャネル",
+      "membershipType": "standard",
+      "messages": [
+        { "id": "1796359812587", "replyToId": null, "messageType": "message", "createdDateTime": "2026-12-04T04:50:12.587Z", "subject": "画像埋め込み", "body": { "contentType": "html", "content": "..." }, ... },
+        { "id": "1796361547719", "replyToId": "1796359812587", "messageType": "message", "createdDateTime": "2026-12-04T05:19:07.719Z", ... }
+      ]
+    }
+  ]
+}
 ```
 
 ## 中国版 (21Vianet) で使う場合

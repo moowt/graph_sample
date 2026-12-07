@@ -10,6 +10,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 
 /**
@@ -20,18 +23,22 @@ import java.util.Properties;
  *
  * @param cloud        接続先のクラウド (グローバル版 / 中国版)
  * @param authMode     認証モード
+ * @param source       取得対象 (メール / Teams のチャネルメッセージ)
  * @param clientId     Entra ID アプリ登録のクライアント ID
  * @param tenantId     テナント ID (consumers / organizations などの特殊値を含む)
  * @param clientSecret クライアントシークレット (client-secret モードのみ。それ以外は null)
  * @param certificatePath 証明書ファイルのパス (client-certificate モードのみ。それ以外は null)
  * @param certificatePassword PFX 証明書のパスワード (client-certificate モードで PFX を使う場合のみ。無ければ null)
- * @param targetUser   取得対象のメールボックスの UPN またはユーザー ID (アプリケーションアクセスのみ。それ以外は null)
- * @param searchCriteria 一覧 API の検索条件 (search.* から組み立てる)
- * @param messageId    個別取得するメッセージ ID (search.message-id)。null なら一覧を取得する
+ * @param targetUser   取得対象のメールボックスの UPN またはユーザー ID (メールをアプリケーションアクセスで取得する場合のみ。それ以外は null)
+ * @param searchCriteria 一覧 API の検索条件 (search.* から組み立てる。メールのみ。それ以外は null)
+ * @param messageId    個別取得するメッセージ ID (search.message-id)。null なら一覧を取得する (メールのみ)
+ * @param targetTeams  取得対象のチーム ID の一覧 (target.teams。Teams のチャネルメッセージのみ。それ以外は空)
+ * @param teamsSince   Teams の取得の基準日時 (search.since / search.days。Teams のみ。それ以外は null)
  */
-public record AppConfig(Cloud cloud, AuthMode authMode, String clientId, String tenantId,
+public record AppConfig(Cloud cloud, AuthMode authMode, Source source, String clientId, String tenantId,
                         String clientSecret, Path certificatePath, String certificatePassword,
-                        String targetUser, MailSearchCriteria searchCriteria, String messageId) {
+                        String targetUser, MailSearchCriteria searchCriteria, String messageId,
+                        List<String> targetTeams, Instant teamsSince) {
 
     /** 接続先のクラウド。認証とGraphのエンドポイントがクラウドごとに異なる。 */
     public enum Cloud {
@@ -113,6 +120,38 @@ public record AppConfig(Cloud cloud, AuthMode authMode, String clientId, String 
         }
     }
 
+    /** 取得対象。取得する API と、対象の指定方法 (target.*) が異なる。 */
+    public enum Source {
+        /** メール。対象は target.user (委任アクセスではサインインしたユーザー)。 */
+        MAIL("mail"),
+        /** Teams のチャネルメッセージ。対象は target.teams。アプリケーションアクセスのみ。 */
+        TEAMS_CHANNEL("teams-channel");
+
+        private final String key;
+
+        Source(String key) {
+            this.key = key;
+        }
+
+        /**
+         * 設定ファイルでの値 (mail / teams-channel) を返す。
+         *
+         * @return 設定ファイルでの値
+         */
+        public String key() {
+            return key;
+        }
+
+        static Source of(String value) {
+            for (Source s : values()) {
+                if (s.key.equalsIgnoreCase(value)) {
+                    return s;
+                }
+            }
+            throw new IllegalArgumentException("source は mail か teams-channel を指定してください: " + value);
+        }
+    }
+
     /**
      * 設定ファイルを読み込み、値を検証する。
      *
@@ -120,7 +159,7 @@ public record AppConfig(Cloud cloud, AuthMode authMode, String clientId, String 
      * @return 読み込んだ設定
      * @throws IOException ファイルの読み込みに失敗した場合
      * @throws IllegalStateException ファイルが無い、必須項目が無い、または組み合わせが不正な場合
-     * @throws IllegalArgumentException cloud / auth.mode / search.* の値が不正な場合
+     * @throws IllegalArgumentException cloud / auth.mode / source / search.* の値が不正な場合
      */
     public static AppConfig load(Path path) throws IOException {
         if (!Files.exists(path)) {
@@ -134,6 +173,11 @@ public record AppConfig(Cloud cloud, AuthMode authMode, String clientId, String 
 
         Cloud cloud = Cloud.of(props.getProperty("cloud", "global").trim());
         AuthMode mode = AuthMode.of(props.getProperty("auth.mode", "device-code").trim());
+        Source source = Source.of(props.getProperty("source", "mail").trim());
+        if (source != Source.MAIL && !mode.isApplication()) {
+            throw new IllegalStateException("source=" + source.key
+                    + " はアプリケーションアクセス (client-secret / client-certificate) でのみ使えます。");
+        }
         String clientId = required(props, "client.id");
         String tenantId = required(props, "tenant.id");
         if (cloud == Cloud.CHINA && tenantId.equalsIgnoreCase("consumers")) {
@@ -150,7 +194,9 @@ public record AppConfig(Cloud cloud, AuthMode authMode, String clientId, String 
                         "アプリケーションアクセス (" + mode.key + ") では tenant.id に企業テナントの ID を指定してください"
                         + " (consumers / common / organizations は不可)。");
             }
-            targetUser = required(props, "target.user");
+            if (source == Source.MAIL) {
+                targetUser = required(props, "target.user");
+            }
         }
         if (mode == AuthMode.CLIENT_SECRET) {
             clientSecret = required(props, "client.secret");
@@ -167,9 +213,39 @@ public record AppConfig(Cloud cloud, AuthMode authMode, String clientId, String 
             }
             certificatePassword = optional(props, "client.certificate.password");
         }
-        return new AppConfig(cloud, mode, clientId, tenantId, clientSecret, certificatePath, certificatePassword,
-                targetUser,
-                loadSearchCriteria(props), optional(props, "search.message-id"));
+        return switch (source) {
+            case MAIL -> new AppConfig(cloud, mode, source, clientId, tenantId,
+                    clientSecret, certificatePath, certificatePassword,
+                    targetUser, loadSearchCriteria(props), optional(props, "search.message-id"),
+                    List.of(), null);
+            case TEAMS_CHANNEL -> new AppConfig(cloud, mode, source, clientId, tenantId,
+                    clientSecret, certificatePath, certificatePassword,
+                    null, null, null,
+                    requiredList(props, "target.teams"), loadTeamsSince(props, source));
+        };
+    }
+
+    /**
+     * Teams の取得の基準日時を search.since / search.days から求める。どちらか一方が必須。
+     */
+    private static Instant loadTeamsSince(Properties props, Source source) {
+        String days = optional(props, "search.days");
+        String since = optional(props, "search.since");
+        if (days != null && since != null) {
+            throw new IllegalArgumentException("search.days と search.since は同時に指定できません。");
+        }
+        if (since != null) {
+            return parseDateTime(since, "search.since");
+        }
+        if (days != null) {
+            int n = parseInt(days, "search.days");
+            if (n < 1) {
+                throw new IllegalArgumentException("search.days は 1 以上で指定してください: " + n);
+            }
+            return Instant.now().minus(Duration.ofDays(n)).truncatedTo(ChronoUnit.SECONDS);
+        }
+        throw new IllegalStateException(
+                "source=" + source.key + " では search.since または search.days で基準日時を指定してください。");
     }
 
     /** search.* を検索条件に変換する。未設定の項目は MailSearchCriteria の既定値になる。 */
@@ -248,6 +324,18 @@ public record AppConfig(Cloud cloud, AuthMode authMode, String clientId, String 
     private static String optional(Properties props, String key) {
         String value = props.getProperty(key);
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** カンマ区切りの値を一覧にする。空の要素は除く。1 つも無ければエラー。 */
+    private static List<String> requiredList(Properties props, String key) {
+        List<String> values = Arrays.stream(required(props, key).split(","))
+                .map(String::trim)
+                .filter(v -> !v.isEmpty())
+                .toList();
+        if (values.isEmpty()) {
+            throw new IllegalStateException("config.properties に " + key + " を設定してください。");
+        }
+        return values;
     }
 
     private static String required(Properties props, String key) {

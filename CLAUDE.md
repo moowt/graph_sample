@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 概要
 
-Microsoft Graph API でメールを取得する、ローカル実行用の Java CLI サンプル。
+Microsoft Graph API でメールと Teams のチャネルメッセージを取得する、ローカル実行用の Java CLI サンプル。
 Microsoft Graph Java SDK v6 と Azure Identity を使用し、HTTP やトークン処理は自前で書かない。
 コメント・ユーザー向けメッセージ・README はすべて日本語。
 
@@ -12,22 +12,22 @@ Microsoft Graph Java SDK v6 と Azure Identity を使用し、HTTP やトーク�
 
 ```bash
 mvn -q compile                                              # ビルド (Java 17 / maven.compiler.release=17)
-mvn -q compile exec:java                                    # 実行 (./config.properties の search.* に従い一覧 / 個別取得)
+mvn -q compile exec:java                                    # 実行 (./config.properties の source と search.* に従い取得)
 mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設定ファイル
 ```
 
 - テスト・Lint は未整備 (`src/test` なし、プラグインなし)。検証は実行して確認する。
 - Javadoc の確認: `mvn -B javadoc:javadoc -Dshow=public -DadditionalOptions=-Xdoclint:all` で警告が出ないこと (生成物 `target/reports` はコミット対象外)。
-- 実行にはカレントディレクトリの `config.properties` が必要 (`config.properties.example` をコピー。`.gitignore` 済みで、クライアントシークレット等を含むためコミットしない)。別ファイルは `--config PATH` (引数はこれのみ。取得内容はすべて `search.*` で指定する)。
+- 実行にはカレントディレクトリの `config.properties` が必要 (`config.properties.example` をコピー。`.gitignore` 済みで、クライアントシークレット等を含むためコミットしない)。別ファイルは `--config PATH` (引数はこれのみ。取得対象は `source`、取得内容は `search.*` で指定する)。
 - `exec:java` の出力をパイプで受けると表示が遅れることがある。その場合は Java で直接起動する:
   `mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt && java -cp target/classes:$(cat cp.txt) com.example.graphsample.App`
 - ログは slf4j-simple、既定レベル warn (`src/main/resources/simplelogger.properties`)。認証失敗時の `ClientAuthenticationException` には原因が載らず、`AADSTS` エラーコードは msal4j の WARN ログ行にだけ出る。
 
 ## アーキテクチャ
 
-処理の流れ: `App` → `AppConfig.load` (設定読込・検証。`search.*` は `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `MailService.create` → メール取得。
+処理の流れ: `App` → `AppConfig.load` (設定読込・検証。メールでは `search.*` を `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `source` に応じて `MailService` / `TeamsChannelService` で取得。
 
-設定は2つの直交する軸で決まり、どちらも `AppConfig` 内の enum で定義している。
+設定は3つの直交する軸 (認証モード・接続先クラウド・取得対象) で決まり、いずれも `AppConfig` 内の enum で定義している。
 
 **認証モード `auth.mode` (`AppConfig.AuthMode`)**
 
@@ -51,6 +51,16 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - Graph SDK は許可ホスト (`graph.microsoft.com`、`microsoftgraph.chinacloudapi.cn`、米国政府版など) にしか `Authorization` ヘッダーを付けない。一覧にないホストを使う場合は、`AzureIdentityAuthenticationProvider` に allowedHosts を渡して構築する必要がある。
 - `cloud=china` と `tenant.id=consumers` の組み合わせは拒否する (中国版に個人アカウントはない)。
 
+**取得対象 `source` (`AppConfig.Source`、既定 `mail`)**
+
+| 取得対象 | 対象の指定 | 処理 |
+|---|---|---|
+| `mail` | `target.user` (委任アクセスでは `/me`) | `MailService` |
+| `teams-channel` | `target.teams` (チーム ID のカンマ区切り) と基準日時 (`search.since` / `search.days`) | `TeamsChannelService` |
+
+- Teams はアプリケーションアクセスのみ対応 (`device-code` との組み合わせは `AppConfig.load` で拒否する)。
+- 取得対象を追加する場合、`AppConfig.load` と `App.main` の `switch` 式 (default なし) を両方更新する。
+
 **メール取得と出力 (`MailService` / `App`)**
 
 - 出力は Graph の応答 JSON をそのまま Gson で整形したもの。SDK のモデルには変換せず、SDK でリクエストを組み立てて (`toGetRequestInformation`)、`GraphJsonClient` (`RequestAdapter.sendPrimitive(..., InputStream.class)`) で生の応答を受け取る。エラー応答は `GraphJsonClient` の `ERROR_MAPPING` で `ODataError` 例外に変換している。
@@ -60,6 +70,15 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - メールの日時は `receivedDateTime` に統一している (受信メールは受信日時、送信済みメールは送信日時が入る。Graph に受信・送信をまとめた専用の日時プロパティはない)。
 - `$filter` と `$orderby` を併用するときは、`$orderby` のプロパティが `$filter` にも含まれていないと Graph が `400 InefficientFilter` を返す。並び順を別プロパティにする場合は注意。
 - 一覧は1リクエスト (最大100件) のみ。ページングとトークンの永続キャッシュは未実装 (実行ごとにサインインが必要)。
+
+**Teams のチャネルメッセージ取得 (`TeamsChannelService`)**
+
+- 処理の考え方は `docs/teams-message-retrieval-design.md`。中国版と共通の API (一覧をたどるもの) だけを使い、一括エクスポート・delta・変更通知は使わない。
+- 投稿の一覧 (`$top=50&$expand=replies`) は、スレッド内の投稿・返信の `createdDateTime` の最大値の新しい順に返る (公式ドキュメントの説明とは異なり、検証で確認)。この値が基準日時より前のスレッドが出たら取得をやめる。止める条件に `lastModifiedDateTime` を使わない (編集・リアクションで更新されるが並び順は変わらない)。
+- 出力は `{"source", "since", "channels": [{"teamId", "channelId", "displayName", "membershipType", "messages": [...]}]}`。`messages` は Graph のメッセージをそのまま入れ、投稿・返信を平坦に並べる (投稿の `replies` は取り除く)。基準日時以降に作成され、削除されていないものだけを出す。編集・削除・リアクションの変化は拾わない。
+- すべての API に `Prefer: include-unknown-enum-members` を付ける (付けないとシステムメッセージが `unknownFutureValue` になる)。
+- ページングは `@odata.nextLink` を各リクエストビルダーの `withUrl(...)` に渡してたどる。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
+- 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。
 
 ## 注意点
 
