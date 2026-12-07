@@ -3,7 +3,7 @@
 Microsoft Graph API でメールと Teams のメッセージを取得する Java サンプル (ローカル実行用 CLI)。
 
 - **アプリケーションアクセス** (クライアント資格情報フロー) で、ユーザーのサインインなしに指定したメールボックスのメールを取得
-- 同じ仕組みで、指定したチームの **Teams のチャネルメッセージ** も取得可能 ([Teams のチャネルメッセージを取得する](#teams-のチャネルメッセージを取得する))
+- 同じ仕組みで、**Teams のチャネルメッセージ** ([取得方法](#teams-のチャネルメッセージを取得する)) と **チャットメッセージ** ([取得方法](#teams-のチャットメッセージを取得する)) も取得可能
 - 取得対象のメールボックスは、Exchange Online の **RBAC for Applications** でテナント側から限定可能
 - 接続先を **グローバル版 / 中国版 (21Vianet)** で切り替え可能
 - 参考として、サインインしたユーザー自身のメールを取得する **委任アクセス** (`/me`) にも対応 ([付録](#付録-委任アクセス-me-でサインインしたユーザー自身のメールを取得する))
@@ -21,6 +21,8 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `MailService.java` | メール取得 (`/users/{target.user}` のメールボックスを読む。委任アクセスでは `/me`) |
 | `MailSearchCriteria.java` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
 | `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
+| `TeamsChatService.java` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
+| `TeamsSupport.java` | Teams の取得処理で共通に使う小さな処理 (Prefer ヘッダー・スキップの判定と表示) |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 
@@ -382,6 +384,78 @@ search.since=2026-12-01
       "messages": [
         { "id": "1796359812587", "replyToId": null, "messageType": "message", "createdDateTime": "2026-12-04T04:50:12.587Z", "subject": "画像埋め込み", "body": { "contentType": "html", "content": "..." }, ... },
         { "id": "1796361547719", "replyToId": "1796359812587", "messageType": "message", "createdDateTime": "2026-12-04T05:19:07.719Z", ... }
+      ]
+    }
+  ]
+}
+```
+
+## Teams のチャットメッセージを取得する
+
+`source=teams-chat` を指定すると、`target.users` のユーザーが参加しているチャット (1 対 1・グループ・会議) から、基準日時より後に更新されたメッセージを取得します。
+アプリケーションアクセス (`client-secret` / `client-certificate`) でのみ使えます。
+処理の考え方は [Teams メッセージ取得の設計メモ](docs/teams-message-retrieval-design.md) を参照してください。
+
+### アクセス権の付与
+
+| 方法 | 設定 | 本文を読める範囲 |
+|---|---|---|
+| Entra ID のアプリケーションの許可 (動作確認用) | **アプリケーションの許可** で `Chat.Read.All` を追加し、管理者の同意を与える | テナント内の全チャット |
+| 一覧はアプリケーションの許可、本文は RSC (本番推奨) | **アプリケーションの許可** で `Chat.ReadBasic.All` (チャットの一覧とメンバーだけで、本文は読めない) を追加して管理者の同意を与え、`ChatMessage.Read.Chat` を宣言した Teams アプリを対象のチャットに追加する | アプリを追加したチャット |
+
+- RSC の場合、対象ユーザーが新しいチャットを始めるたびに、そのチャットへのアプリの追加が必要になる。1 対 1 チャットで RSC が使えるかは未確認 (設計メモの 5 章を参照)。
+
+### 設定
+
+```properties
+source=teams-chat
+auth.mode=client-secret
+client.id=<クライアントID>
+tenant.id=<テナントID>
+client.secret=<シークレットの値>
+# 取得対象のユーザー (ユーザー ID または UPN。カンマ区切りで複数指定可)
+target.users=user1@contoso.onmicrosoft.com,user2@contoso.onmicrosoft.com
+# 基準日時 (どちらか一方を指定。この日時より後に更新されたメッセージを取得する)
+search.since=2026-12-01
+# search.days=1
+```
+
+| キー | 説明 |
+|---|---|
+| `source` | `teams-chat` を指定する |
+| `target.users` | 取得対象のユーザー ID または UPN (カンマ区切り) |
+| `search.since` / `search.days` | 基準日時。どちらか一方が必須 (形式はメールと同じ)。その他の `search.*` と `target.user` は使わない |
+
+### 動作
+
+| 処理 | 呼び出す API |
+|---|---|
+| ユーザーのチャットの一覧 | `GET /users/{user-id}/chats?$top=50` |
+| チャットのメッセージ (最終更新日時の新しい順) | `GET /chats/{chat-id}/messages?$top=50&$orderby=lastModifiedDateTime desc&$filter=lastModifiedDateTime gt {基準日時}` |
+
+- 複数の対象ユーザーが参加するチャットは、1 回だけ取得する (チャット ID で重複を除く)。
+- 他テナントのチャット (`tenantId` が `tenant.id` と異なるもの) は除外する (`tenant.id` が GUID の場合)。自分とのチャットは一覧に返らないため取得されない。
+- メッセージを読む権限のないチャット (アプリを追加していないチャットなど) や存在しないユーザーは、スキップして標準エラー出力に表示する。存在しないユーザー ID (GUID) は、エラーにならず 0 件になる場合がある。
+- 最終更新日時で絞り込むため、新しく作成されたメッセージに加えて、基準日時より前に作成され、基準日時より後に編集・削除・リアクションがあったメッセージも出力する。区別は次のとおり。
+  - `createdDateTime` が基準日時以降: 新しいメッセージ
+  - `createdDateTime` が基準日時より前: 既存のメッセージの更新 (編集は `lastEditedDateTime` が更新される)
+  - `deletedDateTime` あり: 削除されたメッセージ (本文は空)
+- システムメッセージ (`messageType` が `systemEventMessage`) も含む。
+- チャットの参加者が対象ユーザーだけとは限らない。対象外の社員やゲストの発言も、同じチャットのメッセージとして出力される。
+
+### 出力
+
+```json
+{
+  "source": "teams-chat",
+  "since": "2026-12-01T00:00:00Z",
+  "chats": [
+    {
+      "chatId": "19:4375211c-..._4590ae36-...@unq.gbl.spaces",
+      "chatType": "oneOnOne",
+      "topic": null,
+      "messages": [
+        { "id": "1796609...", "messageType": "message", "createdDateTime": "2026-12-07T01:57:09.000Z", "lastModifiedDateTime": "2026-12-07T01:57:09.000Z", "deletedDateTime": null, "chatId": "19:...", "from": { "user": { ... } }, "body": { "contentType": "text", "content": "..." }, ... }
       ]
     }
   ]

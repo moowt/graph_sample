@@ -8,11 +8,15 @@ import com.microsoft.graph.serviceclient.GraphServiceClient;
 import com.microsoft.graph.teams.item.channels.ChannelsRequestBuilder;
 import com.microsoft.graph.teams.item.channels.item.messages.MessagesRequestBuilder;
 import com.microsoft.graph.teams.item.channels.item.messages.item.replies.RepliesRequestBuilder;
-import com.microsoft.kiota.RequestHeaders;
 import com.microsoft.kiota.RequestInformation;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.example.graphsample.TeamsSupport.isSkippable;
+import static com.example.graphsample.TeamsSupport.preferUnknownEnumMembers;
+import static com.example.graphsample.TeamsSupport.stringOrNull;
+import static com.example.graphsample.TeamsSupport.warnSkipped;
 
 /**
  * Teams のチャネルメッセージ取得処理。
@@ -214,25 +218,5 @@ public final class TeamsChannelService {
 
     private static Instant createdDateTime(JsonObject message) {
         return Instant.parse(message.get("createdDateTime").getAsString());
-    }
-
-    private static String stringOrNull(JsonObject object, String name) {
-        JsonElement value = object.get(name);
-        return value == null || value.isJsonNull() ? null : value.getAsString();
-    }
-
-    private static void preferUnknownEnumMembers(RequestHeaders headers) {
-        headers.add("Prefer", GraphJsonClient.PREFER_INCLUDE_UNKNOWN_ENUM_MEMBERS);
-    }
-
-    /** 権限がない (403) または見つからない (404) 場合はスキップして処理を続ける。 */
-    private static boolean isSkippable(ODataError e) {
-        return e.getResponseStatusCode() == 403 || e.getResponseStatusCode() == 404;
-    }
-
-    private static void warnSkipped(String target, ODataError e) {
-        String code = e.getError() != null ? e.getError().getCode() : null;
-        System.err.println("スキップ: " + target + " (HTTP " + e.getResponseStatusCode()
-                + (code != null ? " " + code : "") + ")");
     }
 }
