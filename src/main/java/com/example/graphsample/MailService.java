@@ -35,13 +35,15 @@ public final class MailService {
     /**
      * 認証モードに応じた対象メールボックスで MailService を生成する。
      *
-     * @param client Graph クライアント
-     * @param config 設定 (認証モードと、アプリケーションアクセスでは target.user を使う)
+     * @param client     Graph クライアント (リクエストの組み立てに使う)
+     * @param graph      リクエストを送り、応答 JSON を受け取るクライアント
+     * @param authMode   認証モード
+     * @param targetUser 取得対象のメールボックスの UPN またはユーザー ID (アプリケーションアクセスのみ。委任アクセスでは使わない)
      * @return MailService
      */
-    public static MailService create(GraphServiceClient client, AppConfig config) {
-        GraphJsonClient graph = new GraphJsonClient(client.getRequestAdapter());
-        return switch (config.authMode()) {
+    public static MailService create(GraphServiceClient client, GraphJsonClient graph,
+                                     AppConfig.AuthMode authMode, String targetUser) {
+        return switch (authMode) {
             // 委任アクセス: サインインしたユーザー自身のメールボックス
             case DEVICE_CODE -> {
                 UserItemRequestBuilder me = client.me();
@@ -51,7 +53,7 @@ public final class MailService {
             // Mail.Read のみ付与している場合 /users/{id} の読み取り権限 (User.Read.All) が無いため、
             // ユーザー情報は取得せず指定値をそのまま表示する
             case CLIENT_SECRET, CLIENT_CERTIFICATE -> new MailService(
-                    graph, client.users().byUserId(config.targetUser()), config::targetUser);
+                    graph, client.users().byUserId(targetUser), () -> targetUser);
         };
     }
 

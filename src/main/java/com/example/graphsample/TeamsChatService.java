@@ -8,7 +8,6 @@ import com.microsoft.graph.serviceclient.GraphServiceClient;
 import com.microsoft.graph.users.item.chats.ChatsRequestBuilder;
 import com.microsoft.kiota.RequestInformation;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,33 +45,33 @@ public final class TeamsChatService {
     /**
      * TeamsChatService を生成する。
      *
-     * @param client   Graph クライアント (アプリケーションアクセス)
+     * @param client   Graph クライアント (アプリケーションアクセス。リクエストの組み立てに使う)
+     * @param graph    リクエストを送り、応答 JSON を受け取るクライアント
      * @param tenantId 自テナントの ID (他テナントのチャットの除外に使う。GUID でない場合は除外しない)
      */
-    public TeamsChatService(GraphServiceClient client, String tenantId) {
+    public TeamsChatService(GraphServiceClient client, GraphJsonClient graph, String tenantId) {
         this.client = client;
-        this.graph = new GraphJsonClient(client.getRequestAdapter());
+        this.graph = graph;
         this.tenantId = GUID.matcher(tenantId).matches() ? tenantId : null;
     }
 
     /**
      * 対象ユーザーが参加しているチャットから、基準日時以降に更新されたメッセージを取得する。
      *
-     * <p>結果は次の形の JSON。{@code messages} には、Graph API が返したメッセージをそのまま入れる。
+     * <p>結果は、チャットごとの JSON 配列。{@code messages} には、Graph API が返したメッセージをそのまま入れる。
      * 新しく作成されたメッセージに加えて、基準日時より前に作成され、基準日時以降に編集・削除・リアクションがあった
      * メッセージも含む ({@code createdDateTime} と基準日時の比較、{@code deletedDateTime} の有無で区別できる)。
      *
      * <pre>
-     * {"source": "teams-chat", "since": "...",
-     *  "chats": [{"chatId": "...", "chatType": "...", "topic": "...", "messages": [ ... ]}]}
+     * [{"chatId": "...", "chatType": "...", "topic": "...", "messages": [ ... ]}]
      * </pre>
      *
      * @param userIds 対象ユーザーのユーザー ID または UPN
      * @param since   基準日時 (この日時より後に更新されたメッセージを取得する)
-     * @return 取得結果
+     * @return チャットごとの取得結果
      * @throws ODataError 権限不足 (403) と見つからない (404) 以外のエラーを Graph API が返した場合
      */
-    public JsonObject fetchMessages(List<String> userIds, Instant since) {
+    public JsonArray fetchMessages(List<String> userIds, Instant since) {
         Map<String, JsonObject> chats = new LinkedHashMap<>();
         for (String userId : userIds) {
             try {
@@ -109,11 +108,7 @@ public final class TeamsChatService {
                 warnSkipped("チャット " + chatId, describe(e));
             }
         }
-        JsonObject result = new JsonObject();
-        result.addProperty("source", AppConfig.Source.TEAMS_CHAT.key());
-        result.addProperty("since", since.toString());
-        result.add("chats", chatsOut);
-        return result;
+        return chatsOut;
     }
 
     /** ユーザーが参加しているチャットの一覧を取得する (GET /users/{user-id}/chats)。 */
@@ -123,15 +118,8 @@ public final class TeamsChatService {
             req.queryParameters.top = PAGE_SIZE;
             preferUnknownEnumMembers(req.headers);
         });
-        List<JsonObject> result = new ArrayList<>();
-        while (request != null) {
-            JsonObject page = graph.sendForObject(request);
-            page.getAsJsonArray("value").forEach(c -> result.add(c.getAsJsonObject()));
-            String next = GraphJsonClient.nextLink(page);
-            request = next == null ? null
-                    : chats.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
-        }
-        return result;
+        return graph.listAll(request,
+                next -> chats.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)));
     }
 
     /**
@@ -148,13 +136,9 @@ public final class TeamsChatService {
             preferUnknownEnumMembers(req.headers);
         });
         JsonArray out = new JsonArray();
-        while (request != null) {
-            JsonObject page = graph.sendForObject(request);
-            page.getAsJsonArray("value").forEach(out::add);
-            String next = GraphJsonClient.nextLink(page);
-            request = next == null ? null
-                    : messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
-        }
+        graph.listAll(request,
+                next -> messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)))
+                .forEach(out::add);
         return out;
     }
 

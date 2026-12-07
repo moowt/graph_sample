@@ -3,7 +3,7 @@
 Microsoft Graph API でメールと Teams のメッセージを取得する Java サンプル (ローカル実行用 CLI)。
 
 - **アプリケーションアクセス** (クライアント資格情報フロー) で、ユーザーのサインインなしに指定したメールボックスのメールを取得
-- 同じ仕組みで、**Teams のチャネルメッセージ** ([取得方法](#teams-のチャネルメッセージを取得する)) と **チャットメッセージ** ([取得方法](#teams-のチャットメッセージを取得する)) も取得可能
+- 同じ仕組みで、**Teams のチャネルメッセージ・チャットメッセージ** も取得可能 ([Teams のメッセージを取得する](#teams-のメッセージを取得する))
 - 取得対象のメールボックスは、Exchange Online の **RBAC for Applications** でテナント側から限定可能
 - 接続先を **グローバル版 / 中国版 (21Vianet)** で切り替え可能
 - 参考として、サインインしたユーザー自身のメールを取得する **委任アクセス** (`/me`) にも対応 ([付録](#付録-委任アクセス-me-でサインインしたユーザー自身のメールを取得する))
@@ -18,7 +18,7 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `AppConfig.java` | `config.properties` の読み込み・検証 (認証・接続先・取得対象・取得内容)、接続先クラウド (グローバル版 / 中国版) の定義 |
 | `GraphClientFactory.java` | 資格情報 (シークレット / 証明書)・接続先クラウドに応じた `GraphServiceClient` の生成 |
 | `GraphJsonClient.java` | Graph API を呼び、応答 JSON をそのまま受け取る共通処理 (ページング・Prefer ヘッダー・エラー判定の補助を含む) |
-| `MailService.java` | メール取得 (`/users/{target.user}` のメールボックスを読む。委任アクセスでは `/me`) |
+| `MailService.java` | メール取得 (`/users/{mail.user}` のメールボックスを読む。委任アクセスでは `/me`) |
 | `MailSearchCriteria.java` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
 | `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
 | `TeamsChatService.java` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
@@ -193,7 +193,7 @@ auth.mode=client-secret
 client.id=<手順1のクライアントID>
 tenant.id=<手順1のテナントID>
 client.secret=<手順2-Aのシークレットの値>
-target.user=user@contoso.onmicrosoft.com
+mail.user=user@contoso.onmicrosoft.com
 ```
 
 証明書 (手順 2-B) の場合:
@@ -206,10 +206,10 @@ tenant.id=<手順1のテナントID>
 client.certificate.path=/path/to/app.pem
 # PFX にパスワードを付けた場合のみ
 client.certificate.password=
-target.user=user@contoso.onmicrosoft.com
+mail.user=user@contoso.onmicrosoft.com
 ```
 
-`target.user` には、取得対象のメールボックスの UPN (またはユーザー ID) を指定します。
+`mail.user` には、取得対象のメールボックスの UPN (またはユーザー ID) を指定します。
 
 ## 手順 5: 実行
 
@@ -222,34 +222,34 @@ mvn -q compile exec:java                                        # ./config.prope
 mvn -q compile exec:java -Dexec.args="--config other.properties" # 別の設定ファイルを使う
 ```
 
-取得内容は `config.properties` の `search.*` で指定します (すべて任意)。
+取得内容は `config.properties` の `mail.*` で指定します (`mail.user` 以外はすべて任意)。
 
 ```properties
 # 直近7日間の受信トレイを新しい順に10件
-search.folder=inbox
-search.days=7
-search.order=newest
-search.top=10
+mail.folder=inbox
+mail.days=7
+mail.order=newest
+mail.top=10
 
-# 期間を指定して古い順に (search.days は空にする)
-search.days=
-search.since=2026-10-01
-search.until=2026-10-05
-search.order=oldest
+# 期間を指定して古い順に (mail.days は空にする)
+mail.days=
+mail.since=2026-10-01
+mail.until=2026-10-05
+mail.order=oldest
 
 # 個別取得 (指定すると一覧ではなく個別取得 API を呼ぶ。ID は一覧の "id" の値)
-search.message-id=AAMkAGMwMjZmNGYx...
+mail.message-id=AAMkAGMwMjZmNGYx...
 ```
 
-RBAC (手順 3-B) の確認は、`target.user` を許可したメールボックス / 許可していないメールボックスに切り替えて実行します。
+RBAC (手順 3-B) の確認は、`mail.user` を許可したメールボックス / 許可していないメールボックスに切り替えて実行します。
 許可していない場合は `403 ErrorAccessDenied` になります。
 
 ### 呼び出す API と出力
 
 | 実行内容 | 呼び出す API | 出力 |
 |---|---|---|
-| 一覧 (既定) | `GET /users/{target.user}/mailFolders/{folder}/messages` | 応答 JSON そのまま (`value` 配列。続きがあれば `@odata.nextLink`) |
-| 個別 (`search.message-id` を指定) | `GET /users/{target.user}/messages/{id}` | 応答 JSON そのまま (全プロパティ。本文はテキスト形式) |
+| 一覧 (既定) | `GET /users/{mail.user}/mailFolders/{folder}/messages` | 応答 JSON そのまま (`value` 配列。続きがあれば `@odata.nextLink`) |
+| 個別 (`mail.message-id` を指定) | `GET /users/{mail.user}/messages/{id}` | 応答 JSON そのまま (全プロパティ。本文はテキスト形式) |
 
 - 一覧は `$select` で主要プロパティ (件名・差出人・宛先・受信/送信日時・既読・添付有無・プレビュー) に絞っています。
 - 日時の条件と並び順には `receivedDateTime` を使います。Exchange はこの値を、受信メールでは受信日時、送信済みメールでは送信日時 (送信済みアイテムに入った日時) に設定するため、受信・送信を区別せず「メールの日時」として扱えます。
@@ -282,24 +282,24 @@ RBAC (手順 3-B) の確認は、`target.user` を許可したメールボック
 }
 ```
 
-### 取得内容の設定 (`search.*`)
+### 取得内容の設定 (`mail.*`)
 
 引数は `--config PATH` (設定ファイルの指定) のみです。取得内容はすべて `config.properties` で指定します。
 未記載または空欄の項目は既定値になります。
 
 | キー | 説明 | 既定値 |
 |---|---|---|
-| `search.folder` | `inbox` / `sentitems` / `drafts` / `deleteditems` / `archive` / `junkemail` またはフォルダー ID | `inbox` |
-| `search.days` | 直近 N 日以内のメールに絞り込む (`search.since` と同時指定不可) | 絞り込みなし |
-| `search.since` | この日時以降 (`2026-10-01` または `2026-10-01T09:00:00+09:00`。日付のみはシステムのタイムゾーンの 0 時) | - |
-| `search.until` | この日時より前 (形式は `search.since` と同じ) | - |
-| `search.order` | 並び順。`newest` (新しい順) / `oldest` (古い順) | `newest` |
-| `search.top` | 取得件数 (1〜100) | `10` |
-| `search.message-id` | 個別取得 API で取得するメッセージ ID。指定すると他の `search.*` は使わない | - |
+| `mail.folder` | `inbox` / `sentitems` / `drafts` / `deleteditems` / `archive` / `junkemail` またはフォルダー ID | `inbox` |
+| `mail.days` | 直近 N 日以内のメールに絞り込む (`mail.since` と同時指定不可) | 絞り込みなし |
+| `mail.since` | この日時以降 (`2026-10-01` または `2026-10-01T09:00:00+09:00`。日付のみはシステムのタイムゾーンの 0 時) | - |
+| `mail.until` | この日時より前 (形式は `mail.since` と同じ) | - |
+| `mail.order` | 並び順。`newest` (新しい順) / `oldest` (古い順) | `newest` |
+| `mail.top` | 取得件数 (1〜100) | `10` |
+| `mail.message-id` | 個別取得 API で取得するメッセージ ID。指定すると他の検索条件 (`mail.folder` など) は使わない | - |
 
 ### プログラムから検索条件を指定する
 
-設定ファイルの `search.*` は `MailSearchCriteria` (検索条件オブジェクト) に変換して `MailService` に渡しています。
+設定ファイルの `mail.*` の検索条件は `MailSearchCriteria` (検索条件オブジェクト) に変換して `MailService` に渡しています。
 プロダクトのコードからは、ビルダーで直接組み立てて使えます。
 
 ```java
@@ -315,44 +315,65 @@ MailSearchCriteria criteria = MailSearchCriteria.builder()
 String json = mailService.listMessagesJson(criteria);
 ```
 
-## Teams のチャネルメッセージを取得する
+## Teams のメッセージを取得する
 
-`source=teams-channel` を指定すると、`target.teams` のチームの全チャネルから、基準日時以降に作成された投稿・返信を取得します。
+`source=teams` を指定すると、Teams のチャネルメッセージとチャットメッセージのうち、対象を指定したものを取得します (両方でも、片方だけでも可)。
 アプリケーションアクセス (`client-secret` / `client-certificate`) でのみ使えます。
 処理の考え方は [Teams メッセージ取得の設計メモ](docs/teams-message-retrieval-design.md)、Teams の権限や API の全体像は [Teams データ取得の概要](docs/graph-teams-access-overview.md) を参照してください。
 
+| 取得するもの | 対象の指定 | 取得するメッセージ |
+|---|---|---|
+| チャネルメッセージ | `teams.channel.team-ids` (チーム ID) | 指定したチームの全チャネル (読める権限があるもの) で、基準日時以降に **作成された** 投稿・返信 |
+| チャットメッセージ | `teams.chat.users` (ユーザー ID または UPN) | 指定したユーザーが参加しているチャット (1 対 1・グループ・会議) で、基準日時より後に **更新された** メッセージ |
+
+### 設定
+
+```properties
+source=teams
+auth.mode=client-secret
+client.id=<クライアントID>
+tenant.id=<テナントID>
+client.secret=<シークレットの値>
+# チャネルメッセージを取得するチームの ID (カンマ区切り。不要なら空欄)
+teams.channel.team-ids=e01f82c1-0000-0000-0000-000000000000
+# チャットメッセージを取得するユーザー (カンマ区切り。不要なら空欄)
+teams.chat.users=user1@contoso.onmicrosoft.com,user2@contoso.onmicrosoft.com
+# 基準日時 (どちらか一方を指定)
+teams.since=2026-12-01
+# teams.days=1
+```
+
+| キー | 説明 |
+|---|---|
+| `source` | `teams` を指定する (既定は `mail`) |
+| `teams.channel.team-ids` | チャネルメッセージを取得するチームの ID (カンマ区切り)。チーム ID は、Teams の「チームへのリンクを取得」で得られる URL の `groupId` で確認できる |
+| `teams.chat.users` | チャットメッセージを取得するユーザーの ID または UPN (カンマ区切り) |
+| `teams.since` / `teams.days` | 基準日時。どちらか一方が必須 (形式は `mail.since` / `mail.days` と同じ) |
+
+- `teams.channel.team-ids` と `teams.chat.users` は、指定したものだけを取得する。少なくとも一方は必須。
+
 ### アクセス権の付与
+
+チャネルメッセージ:
 
 | 方法 | 設定 | 読める範囲 |
 |---|---|---|
 | Entra ID のアプリケーションの許可 (動作確認用) | アプリ登録の **API のアクセス許可** → Microsoft Graph → **アプリケーションの許可** で `Channel.ReadBasic.All` と `ChannelMessage.Read.All` を追加し、管理者の同意を与える | テナント内の全チーム |
 | RSC (本番推奨) | `ChannelSettings.Read.Group` と `ChannelMessage.Read.Group` を宣言した Teams アプリを作成し、対象のチームに追加する ([概要の 3.2](docs/graph-teams-access-overview.md) を参照)。アプリケーションの許可は付与しない | アプリを追加したチーム |
 
-- Teams アプリは、アプリ登録のクライアント ID に紐付ける。どちらの方法でも、アプリ登録と資格情報 (手順 1・2) は共通。
-- Teams を利用するには、チームのメンバーに Teams のライセンス (Teams を含むプラン) が割り当てられている必要がある。
+チャットメッセージ:
 
-### 設定
+| 方法 | 設定 | 本文を読める範囲 |
+|---|---|---|
+| Entra ID のアプリケーションの許可 (動作確認用) | **アプリケーションの許可** で `Chat.Read.All` を追加し、管理者の同意を与える | テナント内の全チャット |
+| 一覧はアプリケーションの許可、本文は RSC (本番推奨) | **アプリケーションの許可** で `Chat.ReadBasic.All` (チャットの一覧とメンバーだけで、本文は読めない) を追加して管理者の同意を与え、`ChatMessage.Read.Chat` を宣言した Teams アプリを対象のチャットに追加する | アプリを追加したチャット |
 
-```properties
-source=teams-channel
-auth.mode=client-secret
-client.id=<クライアントID>
-tenant.id=<テナントID>
-client.secret=<シークレットの値>
-# 取得対象のチーム ID (カンマ区切りで複数指定可)
-target.teams=e01f82c1-0000-0000-0000-000000000000
-# 基準日時 (どちらか一方を指定。この日時以降に作成されたメッセージを取得する)
-search.since=2026-12-01
-# search.days=1
-```
+- RSC の Teams アプリは、アプリ登録のクライアント ID に紐付ける。どちらの方法でも、アプリ登録と資格情報 (手順 1・2) は共通。チャネル用・チャット用の権限は、1 つの Teams アプリにまとめて宣言できる。
+- プライベートチャネル・共有チャネルは、RSC ではチームに追加しただけでは読めない。チャネルにもアプリを追加する (追加していないチャネルはスキップされる)。
+- RSC でチャットを読む場合、対象ユーザーが新しいチャットを始めるたびに、そのチャットへのアプリの追加が必要になる。1 対 1 チャットで RSC が使えるかは未確認 (設計メモの 5 章を参照)。
+- Teams を利用するには、利用者に Teams のライセンス (Teams を含むプラン) が割り当てられている必要がある。
 
-| キー | 説明 |
-|---|---|
-| `source` | `teams-channel` を指定する (既定は `mail`) |
-| `target.teams` | 取得対象のチーム ID (カンマ区切り)。チーム ID は、Teams の「チームへのリンクを取得」で得られる URL の `groupId` で確認できる |
-| `search.since` / `search.days` | 基準日時。どちらか一方が必須 (形式はメールと同じ)。その他の `search.*` と `target.user` は使わない |
-
-### 動作
+### 動作 (チャネルメッセージ)
 
 | 処理 | 呼び出す API |
 |---|---|
@@ -365,67 +386,7 @@ search.since=2026-12-01
 - 権限のないチャネル (アプリを追加していないプライベートチャネルなど) や存在しないチームは、スキップして標準エラー出力に表示する。
 - すべての API に `Prefer: include-unknown-enum-members` ヘッダーを付ける (システムメッセージや共有チャネルの種類を正しく受け取るため)。
 
-### 出力
-
-1 回の実行で複数の API を呼ぶため、結果を 1 つの JSON にまとめて出力します。
-`messages` には、Graph API が返したメッセージを、投稿・返信の区別なく 1 件ずつそのまま入れます (投稿に含まれる `replies` は取り除き、返信は `replyToId` で投稿とつながります)。
-
-```json
-{
-  "source": "teams-channel",
-  "since": "2026-12-01T00:00:00Z",
-  "channels": [
-    {
-      "teamId": "e01f82c1-...",
-      "channelId": "19:776e78c2...@thread.tacv2",
-      "displayName": "サンプル標準チャネル",
-      "membershipType": "standard",
-      "messages": [
-        { "id": "1796359812587", "replyToId": null, "messageType": "message", "createdDateTime": "2026-12-04T04:50:12.587Z", "subject": "画像埋め込み", "body": { "contentType": "html", "content": "..." }, ... },
-        { "id": "1796361547719", "replyToId": "1796359812587", "messageType": "message", "createdDateTime": "2026-12-04T05:19:07.719Z", ... }
-      ]
-    }
-  ]
-}
-```
-
-## Teams のチャットメッセージを取得する
-
-`source=teams-chat` を指定すると、`target.users` のユーザーが参加しているチャット (1 対 1・グループ・会議) から、基準日時より後に更新されたメッセージを取得します。
-アプリケーションアクセス (`client-secret` / `client-certificate`) でのみ使えます。
-処理の考え方は [Teams メッセージ取得の設計メモ](docs/teams-message-retrieval-design.md) を参照してください。
-
-### アクセス権の付与
-
-| 方法 | 設定 | 本文を読める範囲 |
-|---|---|---|
-| Entra ID のアプリケーションの許可 (動作確認用) | **アプリケーションの許可** で `Chat.Read.All` を追加し、管理者の同意を与える | テナント内の全チャット |
-| 一覧はアプリケーションの許可、本文は RSC (本番推奨) | **アプリケーションの許可** で `Chat.ReadBasic.All` (チャットの一覧とメンバーだけで、本文は読めない) を追加して管理者の同意を与え、`ChatMessage.Read.Chat` を宣言した Teams アプリを対象のチャットに追加する | アプリを追加したチャット |
-
-- RSC の場合、対象ユーザーが新しいチャットを始めるたびに、そのチャットへのアプリの追加が必要になる。1 対 1 チャットで RSC が使えるかは未確認 (設計メモの 5 章を参照)。
-
-### 設定
-
-```properties
-source=teams-chat
-auth.mode=client-secret
-client.id=<クライアントID>
-tenant.id=<テナントID>
-client.secret=<シークレットの値>
-# 取得対象のユーザー (ユーザー ID または UPN。カンマ区切りで複数指定可)
-target.users=user1@contoso.onmicrosoft.com,user2@contoso.onmicrosoft.com
-# 基準日時 (どちらか一方を指定。この日時より後に更新されたメッセージを取得する)
-search.since=2026-12-01
-# search.days=1
-```
-
-| キー | 説明 |
-|---|---|
-| `source` | `teams-chat` を指定する |
-| `target.users` | 取得対象のユーザー ID または UPN (カンマ区切り) |
-| `search.since` / `search.days` | 基準日時。どちらか一方が必須 (形式はメールと同じ)。その他の `search.*` と `target.user` は使わない |
-
-### 動作
+### 動作 (チャットメッセージ)
 
 | 処理 | 呼び出す API |
 |---|---|
@@ -444,10 +405,33 @@ search.since=2026-12-01
 
 ### 出力
 
+1 回の実行で複数の API を呼ぶため、結果を 1 つの JSON にまとめて出力します。
+チャネルメッセージはチーム → チャネル → メッセージの階層で `teams` に、チャットメッセージはチャットごとに `chats` に入ります。
+指定しなかった方のキーは出力しません。
+
+- `messages` には、Graph API が返したメッセージをそのまま入れます (値が `null` の項目も省略しません)。
+- チャネルメッセージは、投稿・返信の区別なく 1 件ずつ並べます (投稿に含まれる `replies` は取り除き、返信は `replyToId` で投稿とつながります)。
+
 ```json
 {
-  "source": "teams-chat",
+  "source": "teams",
   "since": "2026-12-01T00:00:00Z",
+  "teams": [
+    {
+      "teamId": "e01f82c1-...",
+      "channels": [
+        {
+          "channelId": "19:776e78c2...@thread.tacv2",
+          "displayName": "サンプル標準チャネル",
+          "membershipType": "standard",
+          "messages": [
+            { "id": "1796359812587", "replyToId": null, "messageType": "message", "createdDateTime": "2026-12-04T04:50:12.587Z", "subject": "画像埋め込み", "body": { "contentType": "html", "content": "..." }, ... },
+            { "id": "1796361547719", "replyToId": "1796359812587", "messageType": "message", "createdDateTime": "2026-12-04T05:19:07.719Z", ... }
+          ]
+        }
+      ]
+    }
+  ],
   "chats": [
     {
       "chatId": "19:4375211c-..._4590ae36-...@unq.gbl.spaces",
@@ -479,7 +463,7 @@ auth.mode=client-secret
 client.id=<中国版で登録したアプリのクライアントID>
 tenant.id=<中国版のテナントID>
 client.secret=<シークレットの値>
-target.user=user@contoso.partner.onmschina.cn
+mail.user=user@contoso.partner.onmschina.cn
 ```
 
 - テナント・アカウント・アプリ登録はグローバル版と **別物** です。アプリ登録は中国版の Azure ポータル (https://portal.azure.cn) で行い、グローバル版のクライアント ID は使えません。
@@ -503,8 +487,8 @@ target.user=user@contoso.partner.onmschina.cn
 | Graph API エラー `403 ErrorAccessDenied` | アクセス権が無い (手順 3-A の管理者の同意が未実施、または 3-B のスコープ外のメールボックス) |
 | `AADSTS530035` (`Connect-ExchangeOnline -Device` 時) | セキュリティの既定値群により、デバイスコード方式のサインインがブロックされている。PC のブラウザで通常の `Connect-ExchangeOnline` を使う |
 | `New-ManagementScope`: `... you first need to run the command: Enable-OrganizationCustomization` | 組織のカスタマイズが未有効、または有効化の反映待ち。`Enable-OrganizationCustomization` を実行し、時間を置いて再実行する |
-| Graph API エラー `MailboxNotEnabledForRESTAPI` など | `target.user` に Exchange Online のメールボックスが無い (ライセンス未割り当て、作成直後で未反映) |
-| Graph API エラー `400 ErrorInvalidIdMalformed` | `search.message-id` の値が不正 |
+| Graph API エラー `MailboxNotEnabledForRESTAPI` など | `mail.user` に Exchange Online のメールボックスが無い (ライセンス未割り当て、作成直後で未反映) |
+| Graph API エラー `400 ErrorInvalidIdMalformed` | `mail.message-id` の値が不正 |
 
 ## 補足・今後の拡張候補
 
@@ -523,11 +507,11 @@ target.user=user@contoso.partner.onmschina.cn
 |---|---|---|
 | `auth.mode` | `client-secret` | `device-code` |
 | サインイン | 不要 | **実行のたびに** ブラウザでサインインが必要 (トークンはメモリ上のみで保持) |
-| 読めるメールボックス | `target.user` で指定したメールボックス | サインインしたユーザー自身のみ |
-| 呼び出す API | `/users/{target.user}/...` | `/me/...` |
+| 読めるメールボックス | `mail.user` で指定したメールボックス | サインインしたユーザー自身のみ |
+| 呼び出す API | `/users/{mail.user}/...` | `/me/...` |
 | 必要なアクセス許可 | Microsoft Graph の **アプリケーションの許可** `Mail.Read` (または RBAC for Applications) | Microsoft Graph の **委任されたアクセス許可** `User.Read` / `Mail.Read` |
 
-取得内容の設定 (`search.*`) と出力形式は本編と同じです。
+取得内容の設定 (`mail.*`) と出力形式は本編と同じです。
 
 ### アプリ登録の追加設定
 
@@ -550,7 +534,7 @@ client.id=<クライアントID>
 tenant.id=<テナントID>
 ```
 
-`client.secret` と `target.user` は使いません。中国版 (`cloud=china`) では `consumers` は使えません。
+`client.secret` と `mail.user` は使いません。中国版 (`cloud=china`) では `consumers` は使えません。
 
 ### 実行
 
