@@ -1,5 +1,5 @@
 # ============================================================
-# Graph メール取得サンプル 設定ファイル
+# Graph 取得サンプル 設定ファイル
 #   このファイルを config.properties にコピーして値を設定してください。
 #   config.properties は .gitignore 済みです(コミットしないこと)。
 # ============================================================
@@ -14,6 +14,11 @@ cloud=global
 #   client-certificate : アプリケーションアクセス。資格情報は証明書 (企業テナント・管理者同意が必要)
 #   device-code   : 委任アクセス。ユーザーがブラウザでサインインし、自身のメールを読む (README の付録を参照)
 auth.mode=client-secret
+
+# 取得対象
+#   mail          : メール (既定)
+#   teams-channel : Teams のチャネルメッセージ (client-secret / client-certificate のみ。README を参照)
+source=mail
 
 # Entra ID アプリ登録の「アプリケーション (クライアント) ID」
 client.id=00000000-0000-0000-0000-000000000000
@@ -31,11 +36,16 @@ client.secret=
 client.certificate.path=
 client.certificate.password=
 
-# 取得対象のメールボックス (UPN またはユーザー ID)。client-secret / client-certificate で使用
+# 取得対象のメールボックス (UPN またはユーザー ID)。source=mail を client-secret / client-certificate で使う場合に使用
 target.user=user@contoso.onmicrosoft.com
+
+# 取得対象のチーム ID (カンマ区切り)。source=teams-channel で使用
+target.teams=
 
 # ============================================================
 # 取得内容 (すべて任意。空欄または未記載なら既定値)
+#   source=teams-channel では search.since / search.days (基準日時。どちらか一方が必須) のみ使用し、
+#   基準日時以降に作成されたメッセージを取得する
 # ============================================================
 
 # 対象フォルダー: inbox / sentitems / drafts / deleteditems / archive / junkemail またはフォルダー ID (既定: inbox)

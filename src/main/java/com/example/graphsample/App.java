@@ -1,17 +1,18 @@
-package com.example.graphmail;
+package com.example.graphsample;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.microsoft.graph.models.odataerrors.ODataError;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
 import java.nio.file.Path;
 
 /**
- * Microsoft Graph でメールを取得するサンプル。
+ * Microsoft Graph でメールと Teams のメッセージを取得するサンプル。
  * Graph API の応答 JSON を整形して標準出力に出す (補足情報は標準エラー出力)。
  *
- * <p>取得内容 (検索条件・個別取得するメッセージ ID) はすべて設定ファイルの search.* で指定する。
+ * <p>取得対象は設定ファイルの source、取得内容 (検索条件・基準日時など) は search.* で指定する。
  * 引数は設定ファイルのパスのみ。
  *
  * <pre>
@@ -37,18 +38,11 @@ public final class App {
             AppConfig config = AppConfig.load(parseConfigPath(args));
 
             GraphServiceClient client = GraphClientFactory.create(config);
-            MailService mail = MailService.create(client, config);
-
-            System.err.println("メールボックス: " + mail.describeMailbox());
-            String json;
-            if (config.messageId() != null) {
-                System.err.println("個別取得: " + config.messageId());
-                json = mail.getMessageJson(config.messageId());
-            } else {
-                System.err.println("検索条件: " + config.searchCriteria());
-                json = mail.listMessagesJson(config.searchCriteria());
-            }
-            System.out.println(PRETTY.toJson(JsonParser.parseString(json)));
+            JsonElement result = switch (config.source()) {
+                case MAIL -> fetchMail(client, config);
+                case TEAMS_CHANNEL -> fetchTeamsChannelMessages(client, config);
+            };
+            System.out.println(PRETTY.toJson(result));
         } catch (ODataError e) {
             // Graph API がエラーを返した場合 (権限不足、存在しない ID など)
             System.err.println("Graph API エラー: HTTP " + e.getResponseStatusCode());
@@ -68,6 +62,28 @@ public final class App {
             }
             System.exit(1);
         }
+    }
+
+    /** メールの一覧または個別取得の応答 JSON を返す。 */
+    private static JsonElement fetchMail(GraphServiceClient client, AppConfig config) {
+        MailService mail = MailService.create(client, config);
+        System.err.println("メールボックス: " + mail.describeMailbox());
+        String json;
+        if (config.messageId() != null) {
+            System.err.println("個別取得: " + config.messageId());
+            json = mail.getMessageJson(config.messageId());
+        } else {
+            System.err.println("検索条件: " + config.searchCriteria());
+            json = mail.listMessagesJson(config.searchCriteria());
+        }
+        return JsonParser.parseString(json);
+    }
+
+    /** 対象チームのチャネルメッセージを取得し、まとめた JSON を返す。 */
+    private static JsonElement fetchTeamsChannelMessages(GraphServiceClient client, AppConfig config) {
+        System.err.println("対象チーム: " + String.join(", ", config.targetTeams()));
+        System.err.println("基準日時: " + config.teamsSince() + " (この日時以降に作成されたメッセージ)");
+        return new TeamsChannelService(client).fetchMessages(config.targetTeams(), config.teamsSince());
     }
 
     private static Path parseConfigPath(String[] args) {
