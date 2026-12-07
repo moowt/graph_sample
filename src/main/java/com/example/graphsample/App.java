@@ -23,7 +23,8 @@ import java.nio.file.Path;
  */
 public final class App {
 
-    private static final Gson PRETTY = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    /** 出力用。Graph の応答をそのまま出すため、値が null の項目も省略しない。 */
+    private static final Gson PRETTY = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().serializeNulls().create();
 
     private App() {
     }
@@ -41,6 +42,7 @@ public final class App {
             JsonElement result = switch (config.source()) {
                 case MAIL -> fetchMail(client, config);
                 case TEAMS_CHANNEL -> fetchTeamsChannelMessages(client, config);
+                case TEAMS_CHAT -> fetchTeamsChatMessages(client, config);
             };
             System.out.println(PRETTY.toJson(result));
         } catch (ODataError e) {
@@ -84,6 +86,13 @@ public final class App {
         System.err.println("対象チーム: " + String.join(", ", config.targetTeams()));
         System.err.println("基準日時: " + config.teamsSince() + " (この日時以降に作成されたメッセージ)");
         return new TeamsChannelService(client).fetchMessages(config.targetTeams(), config.teamsSince());
+    }
+
+    /** 対象ユーザーのチャットメッセージを取得し、まとめた JSON を返す。 */
+    private static JsonElement fetchTeamsChatMessages(GraphServiceClient client, AppConfig config) {
+        System.err.println("対象ユーザー: " + String.join(", ", config.targetUsers()));
+        System.err.println("基準日時: " + config.teamsSince() + " (この日時より後に更新されたメッセージ)");
+        return new TeamsChatService(client, config.tenantId()).fetchMessages(config.targetUsers(), config.teamsSince());
     }
 
     private static Path parseConfigPath(String[] args) {

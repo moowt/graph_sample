@@ -18,6 +18,7 @@ auth.mode=client-secret
 # 取得対象
 #   mail          : メール (既定)
 #   teams-channel : Teams のチャネルメッセージ (client-secret / client-certificate のみ。README を参照)
+#   teams-chat    : Teams のチャットメッセージ (client-secret / client-certificate のみ。README を参照)
 source=mail
 
 # Entra ID アプリ登録の「アプリケーション (クライアント) ID」
@@ -42,10 +43,13 @@ target.user=user@contoso.onmicrosoft.com
 # 取得対象のチーム ID (カンマ区切り)。source=teams-channel で使用
 target.teams=
 
+# 取得対象のユーザー ID または UPN (カンマ区切り)。source=teams-chat で使用
+target.users=
+
 # ============================================================
 # 取得内容 (すべて任意。空欄または未記載なら既定値)
-#   source=teams-channel では search.since / search.days (基準日時。どちらか一方が必須) のみ使用し、
-#   基準日時以降に作成されたメッセージを取得する
+#   source=teams-channel / teams-chat では search.since / search.days (基準日時。どちらか一方が必須) のみ使用する。
+#   チャネルは基準日時以降に作成されたメッセージ、チャットは基準日時より後に更新されたメッセージを取得する
 # ============================================================
 
 # 対象フォルダー: inbox / sentitems / drafts / deleteditems / archive / junkemail またはフォルダー ID (既定: inbox)

@@ -8,11 +8,15 @@ import com.microsoft.graph.serviceclient.GraphServiceClient;
 import com.microsoft.graph.teams.item.channels.ChannelsRequestBuilder;
 import com.microsoft.graph.teams.item.channels.item.messages.MessagesRequestBuilder;
 import com.microsoft.graph.teams.item.channels.item.messages.item.replies.RepliesRequestBuilder;
-import com.microsoft.kiota.RequestHeaders;
 import com.microsoft.kiota.RequestInformation;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.example.graphsample.GraphJsonClient.describe;
+import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
+import static com.example.graphsample.GraphJsonClient.preferUnknownEnumMembers;
+import static com.example.graphsample.GraphJsonClient.stringOrNull;
 
 /**
  * Teams のチャネルメッセージ取得処理。
@@ -71,10 +75,10 @@ public final class TeamsChannelService {
             try {
                 channels = listChannels(teamId);
             } catch (ODataError e) {
-                if (!isSkippable(e)) {
+                if (!isForbiddenOrNotFound(e)) {
                     throw e;
                 }
-                warnSkipped("チーム " + teamId, e);
+                warnSkipped("チーム " + teamId, describe(e));
                 continue;
             }
             for (JsonObject channel : channels) {
@@ -89,10 +93,10 @@ public final class TeamsChannelService {
                     out.add("messages", fetchChannelMessages(teamId, channelId, since));
                     channelsOut.add(out);
                 } catch (ODataError e) {
-                    if (!isSkippable(e)) {
+                    if (!isForbiddenOrNotFound(e)) {
                         throw e;
                     }
-                    warnSkipped("チャネル " + displayName + " (" + channelId + ")", e);
+                    warnSkipped("チャネル " + displayName + " (" + channelId + ")", describe(e));
                 }
             }
         }
@@ -216,23 +220,8 @@ public final class TeamsChannelService {
         return Instant.parse(message.get("createdDateTime").getAsString());
     }
 
-    private static String stringOrNull(JsonObject object, String name) {
-        JsonElement value = object.get(name);
-        return value == null || value.isJsonNull() ? null : value.getAsString();
-    }
-
-    private static void preferUnknownEnumMembers(RequestHeaders headers) {
-        headers.add("Prefer", GraphJsonClient.PREFER_INCLUDE_UNKNOWN_ENUM_MEMBERS);
-    }
-
-    /** 権限がない (403) または見つからない (404) 場合はスキップして処理を続ける。 */
-    private static boolean isSkippable(ODataError e) {
-        return e.getResponseStatusCode() == 403 || e.getResponseStatusCode() == 404;
-    }
-
-    private static void warnSkipped(String target, ODataError e) {
-        String code = e.getError() != null ? e.getError().getCode() : null;
-        System.err.println("スキップ: " + target + " (HTTP " + e.getResponseStatusCode()
-                + (code != null ? " " + code : "") + ")");
+    /** スキップした対象と理由を標準エラー出力に表示する。 */
+    private static void warnSkipped(String target, String reason) {
+        System.err.println("スキップ: " + target + " (" + reason + ")");
     }
 }

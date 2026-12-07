@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 概要
 
-Microsoft Graph API でメールと Teams のチャネルメッセージを取得する、ローカル実行用の Java CLI サンプル。
+Microsoft Graph API でメールと Teams のメッセージ (チャネル・チャット) を取得する、ローカル実行用の Java CLI サンプル。
 Microsoft Graph Java SDK v6 と Azure Identity を使用し、HTTP やトークン処理は自前で書かない。
 コメント・ユーザー向けメッセージ・README はすべて日本語。
 
@@ -25,7 +25,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 
 ## アーキテクチャ
 
-処理の流れ: `App` → `AppConfig.load` (設定読込・検証。メールでは `search.*` を `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `source` に応じて `MailService` / `TeamsChannelService` で取得。
+処理の流れ: `App` → `AppConfig.load` (設定読込・検証。メールでは `search.*` を `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `source` に応じて `MailService` / `TeamsChannelService` / `TeamsChatService` で取得。
 
 設定は3つの直交する軸 (認証モード・接続先クラウド・取得対象) で決まり、いずれも `AppConfig` 内の enum で定義している。
 
@@ -57,13 +57,14 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 |---|---|---|
 | `mail` | `target.user` (委任アクセスでは `/me`) | `MailService` |
 | `teams-channel` | `target.teams` (チーム ID のカンマ区切り) と基準日時 (`search.since` / `search.days`) | `TeamsChannelService` |
+| `teams-chat` | `target.users` (ユーザー ID / UPN のカンマ区切り) と基準日時 (`search.since` / `search.days`) | `TeamsChatService` |
 
 - Teams はアプリケーションアクセスのみ対応 (`device-code` との組み合わせは `AppConfig.load` で拒否する)。
 - 取得対象を追加する場合、`AppConfig.load` と `App.main` の `switch` 式 (default なし) を両方更新する。
 
 **メール取得と出力 (`MailService` / `App`)**
 
-- 出力は Graph の応答 JSON をそのまま Gson で整形したもの。SDK のモデルには変換せず、SDK でリクエストを組み立てて (`toGetRequestInformation`)、`GraphJsonClient` (`RequestAdapter.sendPrimitive(..., InputStream.class)`) で生の応答を受け取る。エラー応答は `GraphJsonClient` の `ERROR_MAPPING` で `ODataError` 例外に変換している。
+- 出力は Graph の応答 JSON をそのまま Gson で整形したもの (`serializeNulls` で値が null の項目も出す)。SDK のモデルには変換せず、SDK でリクエストを組み立てて (`toGetRequestInformation`)、`GraphJsonClient` (`RequestAdapter.sendPrimitive(..., InputStream.class)`) で生の応答を受け取る。エラー応答は `GraphJsonClient` の `ERROR_MAPPING` で `ODataError` 例外に変換している。
 - 標準出力は JSON 専用。メールボックス名・絞り込み条件・デバイスコードの案内は標準エラー出力に出す (`System.out` に補足情報を足さない)。
 - 一覧は `LIST_SELECT` で `$select` を絞っている。個別取得は `$select` なし (全プロパティ)。本文は `Prefer: outlook.body-content-type="text"` でテキスト形式。
 - 一覧の検索条件は `MailSearchCriteria` (ビルダー) に集約し、`$filter` / `$orderby` / `$top` とフォルダーへの変換もここで行う。設定ファイルの `search.*` は `AppConfig.loadSearchCriteria()` で変換するだけ。条件を増やすときは `MailSearchCriteria` に追加し、対応する `search.*` キーを足す。`search.message-id` を指定すると一覧ではなく個別取得になる。
@@ -78,7 +79,14 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - 出力は `{"source", "since", "channels": [{"teamId", "channelId", "displayName", "membershipType", "messages": [...]}]}`。`messages` は Graph のメッセージをそのまま入れ、投稿・返信を平坦に並べる (投稿の `replies` は取り除く)。基準日時以降に作成され、削除されていないものだけを出す。編集・削除・リアクションの変化は拾わない。
 - すべての API に `Prefer: include-unknown-enum-members` を付ける (付けないとシステムメッセージが `unknownFutureValue` になる)。
 - ページングは `@odata.nextLink` を各リクエストビルダーの `withUrl(...)` に渡してたどる。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
-- 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。
+- 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。Prefer ヘッダーの付与・JSON の値の取り出し・スキップするエラーの判定 (`isForbiddenOrNotFound`) は、Teams に限らない Graph 共通の処理として `GraphJsonClient` の static メソッドにまとめている。
+
+**Teams のチャットメッセージ取得 (`TeamsChatService`)**
+
+- 対象ユーザーごとにチャットの一覧 (`/users/{id}/chats`) を取り、チャット ID で重複を除いてから、チャットごとにメッセージを取得する。
+- メッセージは `$orderby=lastModifiedDateTime desc&$filter=lastModifiedDateTime gt {基準日時}` で API 側で絞り込む (`$orderby` と `$filter` は同じプロパティにする。`createdDateTime` は `gt` を使えない)。チャネルと異なり、既存のメッセージの編集・削除・リアクションも返る。削除済みも除外せず出力する。
+- 出力は `{"source", "since", "chats": [{"chatId", "chatType", "topic", "messages": [...]}]}`。
+- 他テナントのチャット (`tenantId` が `tenant.id` と異なる) は除外する (`tenant.id` が GUID の場合のみ判定)。403 / 404 はスキップして標準エラー出力に表示する。
 
 ## 注意点
 

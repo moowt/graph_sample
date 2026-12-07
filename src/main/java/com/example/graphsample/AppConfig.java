@@ -23,7 +23,7 @@ import java.util.Properties;
  *
  * @param cloud        接続先のクラウド (グローバル版 / 中国版)
  * @param authMode     認証モード
- * @param source       取得対象 (メール / Teams のチャネルメッセージ)
+ * @param source       取得対象 (メール / Teams のチャネルメッセージ / Teams のチャットメッセージ)
  * @param clientId     Entra ID アプリ登録のクライアント ID
  * @param tenantId     テナント ID (consumers / organizations などの特殊値を含む)
  * @param clientSecret クライアントシークレット (client-secret モードのみ。それ以外は null)
@@ -33,12 +33,13 @@ import java.util.Properties;
  * @param searchCriteria 一覧 API の検索条件 (search.* から組み立てる。メールのみ。それ以外は null)
  * @param messageId    個別取得するメッセージ ID (search.message-id)。null なら一覧を取得する (メールのみ)
  * @param targetTeams  取得対象のチーム ID の一覧 (target.teams。Teams のチャネルメッセージのみ。それ以外は空)
+ * @param targetUsers  取得対象のユーザー ID または UPN の一覧 (target.users。Teams のチャットメッセージのみ。それ以外は空)
  * @param teamsSince   Teams の取得の基準日時 (search.since / search.days。Teams のみ。それ以外は null)
  */
 public record AppConfig(Cloud cloud, AuthMode authMode, Source source, String clientId, String tenantId,
                         String clientSecret, Path certificatePath, String certificatePassword,
                         String targetUser, MailSearchCriteria searchCriteria, String messageId,
-                        List<String> targetTeams, Instant teamsSince) {
+                        List<String> targetTeams, List<String> targetUsers, Instant teamsSince) {
 
     /** 接続先のクラウド。認証とGraphのエンドポイントがクラウドごとに異なる。 */
     public enum Cloud {
@@ -125,7 +126,9 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Source source, String cl
         /** メール。対象は target.user (委任アクセスではサインインしたユーザー)。 */
         MAIL("mail"),
         /** Teams のチャネルメッセージ。対象は target.teams。アプリケーションアクセスのみ。 */
-        TEAMS_CHANNEL("teams-channel");
+        TEAMS_CHANNEL("teams-channel"),
+        /** Teams のチャットメッセージ。対象は target.users。アプリケーションアクセスのみ。 */
+        TEAMS_CHAT("teams-chat");
 
         private final String key;
 
@@ -134,7 +137,7 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Source source, String cl
         }
 
         /**
-         * 設定ファイルでの値 (mail / teams-channel) を返す。
+         * 設定ファイルでの値 (mail / teams-channel / teams-chat) を返す。
          *
          * @return 設定ファイルでの値
          */
@@ -148,7 +151,7 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Source source, String cl
                     return s;
                 }
             }
-            throw new IllegalArgumentException("source は mail か teams-channel を指定してください: " + value);
+            throw new IllegalArgumentException("source は mail / teams-channel / teams-chat のいずれかを指定してください: " + value);
         }
     }
 
@@ -217,11 +220,15 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Source source, String cl
             case MAIL -> new AppConfig(cloud, mode, source, clientId, tenantId,
                     clientSecret, certificatePath, certificatePassword,
                     targetUser, loadSearchCriteria(props), optional(props, "search.message-id"),
-                    List.of(), null);
+                    List.of(), List.of(), null);
             case TEAMS_CHANNEL -> new AppConfig(cloud, mode, source, clientId, tenantId,
                     clientSecret, certificatePath, certificatePassword,
                     null, null, null,
-                    requiredList(props, "target.teams"), loadTeamsSince(props, source));
+                    requiredList(props, "target.teams"), List.of(), loadTeamsSince(props, source));
+            case TEAMS_CHAT -> new AppConfig(cloud, mode, source, clientId, tenantId,
+                    clientSecret, certificatePath, certificatePassword,
+                    null, null, null,
+                    List.of(), requiredList(props, "target.users"), loadTeamsSince(props, source));
         };
     }
 
