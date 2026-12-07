@@ -23,6 +23,7 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
 | `TeamsChatService.java` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
 | `TeamsImageDownloader.java` | Teams のメッセージの本文に貼った画像の取得・保存 (`teams.download-dir` を指定した場合) |
+| `ImageStorage.java` / `LocalImageStorage.java` | 画像の保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 
@@ -413,13 +414,16 @@ teams.since=2026-12-01
 
 - 本文の HTML の `<img src=".../hostedContents/{id}/$value">` の URL を Graph API で呼ぶ。画像はメッセージと一体で保存されているため、メッセージを読む権限で取得でき、追加の権限は不要 (チャットの画像を RSC の権限で取得できるかは未確認)。
 - ファイルとして添付したもの (`attachments`。SharePoint / OneDrive にある) は対象外。
-- 保存先は `{teams.download-dir}/channels/{チーム ID}/{チャネル ID}/` と `{teams.download-dir}/chats/{チャット ID}/`。ファイル名は `{メッセージ ID}-{メッセージ内の連番}{拡張子}` (拡張子は本文の `alt` の元のファイル名から付ける)。ID に含まれる `:` や `@` などは `_` に置き換える。
+- 保存先の中での相対パス (キー) は `channels/{チーム ID}/{チャネル ID}/{メッセージ ID}-{メッセージ内の連番}{拡張子}` と `chats/{チャット ID}/...` (拡張子は本文の `alt` の元のファイル名から付ける)。ID に含まれる `:` や `@` などは `_` に置き換える。
+- 保存先は `ImageStorage` (インターフェース) で切り替えられる。現在の実装はローカルのフォルダー (`LocalImageStorage`。`teams.download-dir` の下にキーのとおり保存) だけ。オブジェクトストレージに置く場合は、キーをそのままオブジェクトのキーに使う実装を追加する。
 - 取得できない画像 (権限がない・見つからない) はスキップして標準エラー出力に表示する。
-- 出力の各チャネル・チャットに、保存した画像の一覧 `images` を追加する (メッセージ自体は加工しない)。
+- 出力の各チャネル・チャットに、保存した画像の一覧 `images` を追加する (メッセージ自体は加工しない)。`key` は保存先の中での相対パス、`location` は実際に保存した場所 (ローカルならファイルの絶対パス)。
 
 ```json
 "images": [
-  { "messageId": "1796361547719", "src": "https://graph.microsoft.com/v1.0/teams/.../hostedContents/.../$value", "alt": "IMG_4438.jpeg", "file": "./teams-images/channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg" }
+  { "messageId": "1796361547719", "src": "https://graph.microsoft.com/v1.0/teams/.../hostedContents/.../$value", "alt": "IMG_4438.jpeg",
+    "key": "channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg",
+    "location": "/path/to/teams-images/channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg" }
 ]
 ```
 

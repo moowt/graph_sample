@@ -60,13 +60,13 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 | 取得対象 | 設定 | 処理 |
 |---|---|---|
 | `mail` | `mail.user` (委任アクセスでは使わず `/me`)、検索条件 `mail.folder` / `mail.days` / `mail.since` / `mail.until` / `mail.order` / `mail.top` / `mail.message-id` | `MailService` |
-| `teams` | `teams.channel.team-ids` (チャネルを取得するチーム ID)、`teams.chat.users` (チャットを取得するユーザー ID / UPN)、基準日時 `teams.since` / `teams.days`、本文の画像の保存先 `teams.download-dir` (任意) | `TeamsChannelService` / `TeamsChatService` / `TeamsImageDownloader` |
+| `teams` | `teams.channel.team-ids` (チャネルを取得するチーム ID)、`teams.chat.users` (チャットを取得するユーザー ID / UPN)、基準日時 `teams.since` / `teams.days`、本文の画像の保存先 `teams.download-dir` (任意) | `TeamsChannelService` / `TeamsChatService` / `TeamsImageDownloader` (+ `ImageStorage`) |
 
 - Teams は、`teams.channel.team-ids` と `teams.chat.users` のうち指定したものだけを取得する (少なくとも一方は必須。`TeamsSettings.fetchesChannels()` / `fetchesChats()`)。結果は `App.fetchTeams` で 1 つの JSON にまとめる。
 - Teams はアプリケーションアクセスのみ対応 (`device-code` との組み合わせは `AppConfig.load` で拒否する)。
 - 取得対象を追加する場合、`AppConfig.load` と `App.main` の `switch` 式 (default なし) を両方更新する。
 - Teams の出力は `{"source": "teams", "since", "teams": [...], "chats": [...]}`。指定しなかった方のキーは出さない。
-- `teams.download-dir` を指定した場合だけ、`App.downloadImages` が `TeamsImageDownloader` で本文に貼った画像 (`<img src=".../hostedContents/{id}/$value">`) を取得・保存し、各チャネル・チャットに `images` (`messageId` / `src` / `alt` / `file`) を追加する。メッセージ自体は加工しない。画像の取得は `GraphJsonClient.download` (URL を直接 GET)。添付ファイル (`attachments`。SharePoint / OneDrive) は対象外。取得できない画像 (403 / 404) はスキップする。
+- `teams.download-dir` を指定した場合だけ、`App.downloadImages` が `TeamsImageDownloader` で本文に貼った画像 (`<img src=".../hostedContents/{id}/$value">`) を取得し、`ImageStorage` に保存して、各チャネル・チャットに `images` (`messageId` / `src` / `alt` / `key` / `location`) を追加する。保存先は `ImageStorage` (キー = 保存先の中での相対パス) で抽象化しており、現在の実装はローカルの `LocalImageStorage` だけ (将来オブジェクトストレージの実装を足す想定)。メッセージ自体は加工しない。画像の取得は `GraphJsonClient.download` (URL を直接 GET)。添付ファイル (`attachments`。SharePoint / OneDrive) は対象外。取得できない画像 (403 / 404) はスキップする。
 
 **メール取得と出力 (`MailService` / `App`)**
 

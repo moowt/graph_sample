@@ -4,10 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.microsoft.graph.models.odataerrors.ODataError;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -16,7 +12,7 @@ import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
 import static com.example.graphsample.GraphJsonClient.stringOrNull;
 
 /**
- * Teams のメッセージの本文に貼った画像 (hostedContents) を取得し、ファイルに保存する。
+ * Teams のメッセージの本文に貼った画像 (hostedContents) を取得し、{@link ImageStorage} に保存する。
  *
  * <p>本文の HTML にある {@code <img src=".../hostedContents/{id}/$value">} の URL を Graph API で呼ぶ。
  * 画像はメッセージと一体で保存されているため、メッセージを読む権限で取得できる
@@ -34,33 +30,37 @@ public final class TeamsImageDownloader {
     private static final Pattern EXTENSION = Pattern.compile("\\.([A-Za-z0-9]{1,5})$");
 
     private final GraphJsonClient graph;
+    private final ImageStorage storage;
 
     /**
      * TeamsImageDownloader を生成する。
      *
-     * @param graph リクエストを送り、応答を受け取るクライアント
+     * @param graph   リクエストを送り、応答を受け取るクライアント
+     * @param storage 画像の保存先
      */
-    public TeamsImageDownloader(GraphJsonClient graph) {
+    public TeamsImageDownloader(GraphJsonClient graph, ImageStorage storage) {
         this.graph = graph;
+        this.storage = storage;
     }
 
     /**
-     * メッセージの本文に貼った画像を取得し、{@code dir} に保存する。
+     * メッセージの本文に貼った画像を取得し、保存先に保存する。
      *
-     * <p>ファイル名は {@code {メッセージ ID}-{メッセージ内の連番}{拡張子}} (拡張子は本文の {@code alt} の元のファイル名から付ける)。
+     * <p>キーは {@code {keyPrefix}/{メッセージ ID}-{メッセージ内の連番}{拡張子}} (拡張子は本文の {@code alt} の元のファイル名から付ける)。
      * 結果は保存した画像の一覧で、各要素は次の形。
      *
      * <pre>
-     * {"messageId": "...", "src": "(Graph の URL)", "alt": "(元のファイル名)", "file": "(保存したファイルのパス)"}
+     * {"messageId": "...", "src": "(Graph の URL)", "alt": "(元のファイル名)",
+     *  "key": "(保存先の中での相対パス)", "location": "(保存した場所)"}
      * </pre>
      *
-     * @param messages Graph API が返したメッセージの配列
-     * @param dir      保存先のフォルダー (無ければ作る)
+     * @param messages  Graph API が返したメッセージの配列
+     * @param keyPrefix キーの先頭部分 (例: {@code channels/{チーム ID}/{チャネル ID}})
      * @return 保存した画像の一覧
      * @throws ODataError 権限不足 (403) と見つからない (404) 以外のエラーを Graph API が返した場合
-     * @throws UncheckedIOException ファイルの保存に失敗した場合
+     * @throws java.io.UncheckedIOException 保存に失敗した場合
      */
-    public JsonArray download(JsonArray messages, Path dir) {
+    public JsonArray download(JsonArray messages, String keyPrefix) {
         JsonArray saved = new JsonArray();
         for (JsonElement element : messages) {
             JsonObject message = element.getAsJsonObject();
@@ -79,25 +79,23 @@ public final class TeamsImageDownloader {
                 }
                 index++;
                 String alt = attribute(ALT, tag.group());
-                Path file = dir.resolve(safeName(messageId) + "-" + index + extension(alt));
+                String key = keyPrefix + "/" + safeName(messageId) + "-" + index + extension(alt);
+                byte[] bytes;
                 try {
-                    byte[] bytes = graph.download(src);
-                    Files.createDirectories(dir);
-                    Files.write(file, bytes);
+                    bytes = graph.download(src);
                 } catch (ODataError e) {
                     if (!isForbiddenOrNotFound(e)) {
                         throw e;
                     }
                     System.err.println("スキップ: メッセージ " + messageId + " の画像 (" + describe(e) + ")");
                     continue;
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
                 }
                 JsonObject entry = new JsonObject();
                 entry.addProperty("messageId", messageId);
                 entry.addProperty("src", src);
                 entry.addProperty("alt", alt);
-                entry.addProperty("file", file.toString());
+                entry.addProperty("key", key);
+                entry.addProperty("location", storage.save(key, bytes));
                 saved.add(entry);
             }
         }
@@ -105,8 +103,8 @@ public final class TeamsImageDownloader {
     }
 
     /**
-     * ID などをファイル名・フォルダー名に使える形にする。英数字と {@code . _ -} 以外を {@code _} に置き換える
-     * (チャネル ID・チャット ID に含まれる {@code :} や {@code @} は、OS によってはファイル名に使えないため)。
+     * ID などをキー (ファイル名・フォルダー名) に使える形にする。英数字と {@code . _ -} 以外を {@code _} に置き換える
+     * (チャネル ID・チャット ID に含まれる {@code :} や {@code @} は、OS やストレージによっては使えないため)。
      *
      * @param value 元の文字列
      * @return ファイル名に使える文字列
