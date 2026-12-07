@@ -495,12 +495,12 @@ Teams の API には、アプリ全体・アプリとテナントの組・リソ
 
 ### B.1 確認の条件
 
-- 確認日: 2026 年 12 月 4 日
+- 確認日: 2026 年 12 月 4 日、12 月 7 日
 - 環境: グローバル版の検証用テナント。Teams のライセンスを持つユーザー 1 人と、ゲスト 1 人 (個人用 Microsoft アカウントを招待)
 - 認証: アプリケーションアクセス (クライアントシークレットによるクライアント資格情報フロー、スコープ `https://graph.microsoft.com/.default`)
 - 権限 (アプリケーションの許可): `Team.ReadBasic.All`、`Channel.ReadBasic.All`、`ChannelMessage.Read.All`、`Chat.Read.All`、`ChatMember.Read.All`、`Files.Read.All`
 - 方法: curl で Graph API v1.0 を直接呼ぶ
-- テストデータ: チーム 1 つ (標準チャネル 2 つ)、ゲストとの 1 対 1 チャット 1 つ
+- テストデータ: チーム 1 つ (標準チャネル 2 つ)、ゲストとの 1 対 1 チャット 1 つ (ゲストからの発言を含む)。12 月 7 日に、古い投稿へのリアクション・投稿と返信の編集を追加
 
 ### B.2 確認結果
 
@@ -511,9 +511,17 @@ Teams の API には、アプリ全体・アプリとテナントの組・リソ
 | | 投稿と返信 | `GET .../channels/{channel-id}/messages?$expand=replies` | ○ |
 | | リアクション | 上記の応答の `reactions` | ○ |
 | | 本文に貼った画像 | `GET .../hostedContents/{id}/$value` | ○ |
+| | 投稿の一覧の日時による絞り込み | `GET .../channels/{channel-id}/messages?$filter=...` | × (`400`。`$filter` は使えない) |
+| | 差分取得の日時による絞り込み | `GET .../channels/{channel-id}/messages/delta?$filter=lastModifiedDateTime gt {日時}` | ○ (v1.0 の公式 REST リファレンスは見当たらない) |
+| | チーム全体の一括取得の日時による絞り込み | `GET /teams/{team-id}/channels/getAllMessages?$filter=lastModifiedDateTime gt {日時} and lastModifiedDateTime lt {日時}` | ○ |
 | | 添付ファイル (SharePoint) | `GET /shares/{共有 ID}/driveItem`、`GET /drives/{drive-id}/items/{item-id}/content` | ○ |
 | チャット | チャットの一覧 | `GET /users/{id}/chats?$expand=members` | ○ |
+| | 種類による絞り込み | `GET /users/{id}/chats?$filter=chatType eq 'oneOnOne'` (`'group'` も可) | ○ |
+| | 最後のメッセージの日時 | `GET /users/{id}/chats?$expand=lastMessagePreview` | ○ |
 | | メッセージの一覧 | `GET /chats/{chat-id}/messages` | ○ |
+| | 最終更新日時による絞り込み | `GET /chats/{chat-id}/messages?$orderby=lastModifiedDateTime desc&$filter=lastModifiedDateTime gt {日時}` | ○ |
+| | 作成日時による絞り込み (より後) | `$filter=createdDateTime gt {日時}` | × (`400`。作成日時は `lt` だけ使える) |
+| | ゲストの発言 | 上記のメッセージの一覧 | ○ |
 | | 添付ファイル (OneDrive) | チャネルの添付ファイルと同じ | ○ |
 | | 一括エクスポート | `GET /users/{id}/chats/getAllMessages` | ○ |
 | | 自分とのチャット | 上記のいずれでも取得できず、ID (`48:notes`) を指定しても `NotFound` | × |
@@ -525,6 +533,28 @@ Teams の API には、アプリ全体・アプリとテナントの組・リソ
 - チャネルの一覧の応答では、`layoutType` が `null` になる (公式ドキュメントに既知の問題として記載あり。個別のチャネルの取得では値が入る)。
 - チャネルの投稿の一覧には、システムメッセージ (`systemEventMessage`) が多く含まれる。チームやチャネルの作成・名前の変更などが記録され、種類は `eventDetail` (`teamRenamedEventMessageDetail`、`channelAddedEventMessageDetail` など) で分かる。通常のメッセージだけを扱う場合は、`messageType` で分ける必要がある。
 - 返信には `replyToId` (投稿の ID) が入り、投稿には件名 (`subject`) が入る。
+- `Prefer: include-unknown-enum-members` ヘッダーを付けないと、システムメッセージの `messageType` は `unknownFutureValue` で返る。
+
+**チャネルの投稿の一覧の並び順**
+
+投稿の一覧は、スレッド (投稿 + 返信) の単位で、**スレッド内で最後に投稿・返信が作成された日時 (`createdDateTime` の最大値) の新しい順** に並んでいた。4.3 に記載した公式ドキュメントの説明 (スレッド全体の最終更新日時の順) とは異なる。
+
+| 操作 | メッセージの `lastModifiedDateTime` | `lastEditedDateTime` | 一覧での順位 |
+|---|---|---|---|
+| 返信を追加 | 返信の作成日時 (投稿の `lastModifiedDateTime` は変わらない) | - | 先頭に上がる |
+| 編集 | 更新される | 更新される | 変わらない |
+| リアクションの追加 | 更新される | 変わらない | 変わらない |
+| リアクションの削除 | 更新される (`reactions` は空に戻る) | 変わらない | 変わらない |
+
+- 日時を指定して新しい投稿・返信を取得する場合は、一覧を新しい順にたどり、`createdDateTime` の最大値が指定日時より古いスレッドが出たところで止められる。`lastModifiedDateTime` で判定すると、編集やリアクションで更新された古いスレッドの手前で止まり、取りこぼす可能性がある。
+- この方法では、古いスレッドへの編集・リアクションの変化は取得できない。
+- 編集とリアクションは、`lastEditedDateTime` で区別できる (編集のときだけ更新される)。
+
+**日時による絞り込み**
+
+- チャネルの投稿の一覧 (`/messages`) は `$filter` を受け付けない (`400 Parameter 'Filter' not supported`)。
+- チャネルの差分取得 (`/messages/delta`) は `$filter=lastModifiedDateTime gt {日時}` で絞り込めたが、v1.0 の公式 REST リファレンスが見当たらず、中国版での提供状況も確認できない。返ったのは投稿だけで、返信は含まれなかった。
+- チーム全体の一括取得 (`channels/getAllMessages`) は日時で絞り込め、返信も別の 1 件として返った。ただし、権限は `ChannelMessage.Read.All` のみで RSC では使えず、中国版でも使えない。
 
 **画像・添付ファイル**
 
@@ -539,13 +569,16 @@ Teams の API には、アプリ全体・アプリとテナントの組・リソ
 **チャット**
 
 - ゲストが参加するチャットでも、自テナントのユーザーが作ったものは取得できる。チャットの `tenantId` は自テナントになり、ゲストのメンバーの `roles` は `guest` になる。
+- ゲストの発言も取得できる。送信者 (`from.user`) の `userIdentityType` は社員と同じ `aadUser`、`tenantId` も自テナントになるため、送信者の情報だけではゲストか判別できない。判別するには、チャットのメンバーの `roles` と送信者のユーザー ID を照らし合わせる。
+- チャットのメッセージは、`$filter=lastModifiedDateTime gt {日時}` で絞り込める。`createdDateTime` は `gt` を使えないため、作成日時で絞る場合は、最終更新日時で絞った結果をアプリ側で絞り直す。
+- チャットの一覧は、`$filter=chatType eq '{種類}'` で種類を絞り込め、`$expand=lastMessagePreview` で最後のメッセージの日時が分かる。
 - チャットのメッセージでは `replyToId` は使われない (`null`)。
 - 一括エクスポート (`getAllMessages`) の応答には、システムメッセージ (メンバーの追加など) が含まれなかった。チャットのメッセージの一覧 (`/chats/{chat-id}/messages`) には含まれる。
 - 自分とのチャットは、アプリケーションアクセスでは取得できなかった。公式ドキュメントに明記はない。
 
 ### B.4 確認していない項目
 
-プライベートチャネル、グループチャット、会議 (予定・トランスクリプト)、RSC、`chat` レイアウトのチャネルは確認していない。実環境での確認が必要な事項は 8 章を参照。
+プライベートチャネル、グループチャット、会議 (予定・トランスクリプト)、RSC、`chat` レイアウトのチャネル、返信が 200 件を超えるスレッド、メッセージの削除、外部アクセス (ゲストではない他テナントの人) とのチャットは確認していない。実環境での確認が必要な事項は 8 章を参照。
 
 ---
 
