@@ -104,7 +104,36 @@ public final class App {
             result.add("chats", new TeamsChatService(client, graph, tenantId)
                     .fetchMessages(settings.chatUsers(), settings.since()));
         }
+        if (settings.downloadDir() != null) {
+            System.err.println("本文の画像の保存先: " + settings.downloadDir());
+            downloadImages(result, new TeamsImageDownloader(graph, new LocalImageStorage(settings.downloadDir())));
+        }
         return result;
+    }
+
+    /**
+     * 取得したメッセージの本文に貼った画像を保存し、チャネル・チャットごとに保存した画像の一覧 (images) を追加する。
+     * キーは channels/{チーム ID}/{チャネル ID}/... と chats/{チャット ID}/...。
+     */
+    private static void downloadImages(JsonObject result, TeamsImageDownloader downloader) {
+        if (result.has("teams")) {
+            for (JsonElement team : result.getAsJsonArray("teams")) {
+                String teamId = team.getAsJsonObject().get("teamId").getAsString();
+                for (JsonElement element : team.getAsJsonObject().getAsJsonArray("channels")) {
+                    JsonObject channel = element.getAsJsonObject();
+                    String keyPrefix = "channels/" + TeamsImageDownloader.safeName(teamId)
+                            + "/" + TeamsImageDownloader.safeName(channel.get("channelId").getAsString());
+                    channel.add("images", downloader.download(channel.getAsJsonArray("messages"), keyPrefix));
+                }
+            }
+        }
+        if (result.has("chats")) {
+            for (JsonElement element : result.getAsJsonArray("chats")) {
+                JsonObject chat = element.getAsJsonObject();
+                String keyPrefix = "chats/" + TeamsImageDownloader.safeName(chat.get("chatId").getAsString());
+                chat.add("images", downloader.download(chat.getAsJsonArray("messages"), keyPrefix));
+            }
+        }
     }
 
     private static Path parseConfigPath(String[] args) {

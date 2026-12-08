@@ -78,8 +78,9 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Credentials credentials,
      * @param channelTeamIds チャネルメッセージを取得するチームの ID (teams.channel.team-ids)。空ならチャネルは取得しない
      * @param chatUsers      チャットメッセージを取得するユーザーの ID または UPN (teams.chat.users)。空ならチャットは取得しない
      * @param since          基準日時 (teams.since / teams.days)
+     * @param downloadDir    本文に貼った画像の保存先 (teams.download-dir)。null なら画像は取得しない
      */
-    public record TeamsSettings(List<String> channelTeamIds, List<String> chatUsers, Instant since) {
+    public record TeamsSettings(List<String> channelTeamIds, List<String> chatUsers, Instant since, Path downloadDir) {
 
         /**
          * チャネルメッセージを取得するかどうかを返す。
@@ -301,7 +302,8 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Credentials credentials,
         if (since == null) {
             throw new IllegalStateException("source=teams では teams.since または teams.days で基準日時を指定してください。");
         }
-        return new TeamsSettings(channelTeamIds, chatUsers, since);
+        String downloadDir = optional(props, "teams.download-dir");
+        return new TeamsSettings(channelTeamIds, chatUsers, since, downloadDir == null ? null : Path.of(downloadDir));
     }
 
     /** mail.* を検索条件に変換する。未設定の項目は MailSearchCriteria の既定値になる。 */

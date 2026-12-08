@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.microsoft.graph.models.odataerrors.ODataError;
+import com.microsoft.kiota.HttpMethod;
 import com.microsoft.kiota.RequestAdapter;
 import com.microsoft.kiota.RequestHeaders;
 import com.microsoft.kiota.RequestInformation;
@@ -12,6 +13,7 @@ import com.microsoft.kiota.serialization.ParsableFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,6 +64,25 @@ public final class GraphJsonClient {
     public String send(RequestInformation request) {
         try (InputStream body = requestAdapter.sendPrimitive(request, ERROR_MAPPING, InputStream.class)) {
             return new String(body.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Graph API の URL (応答に含まれる URL など) を GET し、応答の本体をバイト列で返す。
+     * 本文に貼った画像 ({@code .../hostedContents/{id}/$value}) の取得などに使う。
+     *
+     * @param url Graph API の URL (接続先クラウドの Graph のホストであること。認証ヘッダーは SDK が付ける)
+     * @return 応答の本体
+     * @throws ODataError Graph API がエラーを返した場合
+     */
+    public byte[] download(String url) {
+        RequestInformation request = new RequestInformation();
+        request.httpMethod = HttpMethod.GET;
+        request.setUri(URI.create(url));
+        try (InputStream body = requestAdapter.sendPrimitive(request, ERROR_MAPPING, InputStream.class)) {
+            return body == null ? new byte[0] : body.readAllBytes();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
