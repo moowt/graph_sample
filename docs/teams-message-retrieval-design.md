@@ -26,7 +26,7 @@ Teams のチャネルメッセージとチャットメッセージを、指定�
 | | 投稿・返信・本文の画像 | `ChannelMessage.Read.Group` | RSC (チームに追加) |
 | チャット | 対象ユーザーのチャットの一覧 | `Chat.ReadBasic.All` | Entra ID のアプリケーションの許可 (テナント全体。本文は読めない) |
 | | メッセージ | `ChatMessage.Read.Chat` | RSC (チャットに追加) |
-| 共通 | 添付ファイルの本体 | 未決定 (5 章を参照) | - |
+| 共通 | 添付ファイルの本体 | 未決定 (4.6 を参照) | - |
 
 - チャットは、一覧だけをテナント全体の権限で取り、本文を読める範囲は RSC で制御する。アプリを追加していないチャットの本文は読めない。
 - Entra ID で `ChannelMessage.Read.All`・`Chat.Read.All` などのテナント全体の権限は付与しない (付与すると、RSC の有無にかかわらず全体が読めるため)。
@@ -111,13 +111,8 @@ Teams のチャネルメッセージとチャットメッセージを、指定�
 
 ### 2.7 本文の画像・添付ファイル
 
-| 対象 | 取得方法 |
-|---|---|
-| 本文に貼った画像 | 本文の HTML の `<img src=".../hostedContents/{id}/$value">` の URL を Graph で呼ぶ。メッセージと同じ権限で取得できる |
-| 添付ファイル | `attachments` のうち `contentType` が `reference` のものについて、`contentUrl` を共有 ID (`u!` + URL を Base64URL でエンコードしたもの) に変換し、`GET /shares/{共有 ID}/driveItem` でドライブのアイテムを得てから、`GET /drives/{drive-id}/items/{item-id}/content` で本体を取得する |
-
-- 添付ファイルの本体は、テナントの SharePoint (`{テナント名}.sharepoint.com`) にリダイレクトされてダウンロードされる。
-- 1 件ごとに追加の呼び出しが発生するため、同じファイルが複数のメッセージから参照されている場合は、取得済みのものを再取得しない。
+- 取得方法はチャットと共通 (4 章を参照)。
+- チャネルの添付ファイルは、チームの SharePoint サイト (プライベート・共有チャネルはチャネル専用のサイト) に保存されており、`{テナント名}.sharepoint.com` にリダイレクトされてダウンロードされる。
 
 ### 2.8 エラーの扱い
 
@@ -180,11 +175,11 @@ GET /chats/{chat-id}/messages
 | `deletedDateTime` あり | 削除されたメッセージ (本文は空になっている) |
 
 - 編集とリアクションは、`lastEditedDateTime` で区別できる (編集のときだけ更新される)。
-- チャットでは、メッセージの削除の挙動を検証していない (5 章を参照)。
+- チャットでは、メッセージの削除の挙動を検証していない (6 章を参照)。
 
 ### 3.5 本文の画像・添付ファイル
 
-- 本文の画像・添付ファイルの取得方法は、チャネルと同じ (2.7 を参照)。
+- 取得方法はチャネルと共通 (4 章を参照)。
 - チャットの添付ファイルは、送信者の OneDrive に保存されており、`{テナント名}-my.sharepoint.com` にリダイレクトされてダウンロードされる。保存先のフォルダー名 (「Microsoft Teams チャット ファイル」など) はユーザーの言語で変わるため、名前に依存しない。
 
 ### 3.6 エラーの扱い
@@ -196,7 +191,89 @@ GET /chats/{chat-id}/messages
 
 ---
 
-## 4. チャネルとチャットの比較
+## 4. 本文の画像・添付ファイルの取得
+
+チャネル・チャットとも、メッセージを取得した後に、メッセージごとに追加で取得する。
+
+### 4.1 種類と保存先
+
+| 種類 | 保存先 | メッセージ内の表現 |
+|---|---|---|
+| 本文に貼った画像 (スクリーンショットの貼り付けなど) | メッセージと一体 | 本文の HTML の `<img src=".../hostedContents/{id}/$value">` |
+| アップロードしたファイル (チャネル) | チームの SharePoint サイト | `attachments` の `contentUrl` (ファイルへのリンク) |
+| アップロードしたファイル (チャット) | 送信者の OneDrive | 同上 |
+| OneDrive・SharePoint にある既存のファイルを共有したもの | 元の場所 (コピーされない) | 同上 |
+
+- 既存のファイルを共有した場合はリンクが付くだけのため、チャットに SharePoint のファイルが付くことも、チャネルに OneDrive のファイルが付くこともある。添付ファイルの保存先を、チャネルかチャットかで決め打ちしない。
+
+### 4.2 本文の画像
+
+1. 本文の HTML から、`src` に `/hostedContents/` を含む `<img>` を探す。
+2. `src` の URL (Graph の URL) をそのまま GET し、本体を取得する。
+
+- メッセージを読む権限で取得でき、追加の権限は不要。
+- チャットの画像は、公式ドキュメント上アプリケーションの許可では `Chat.Read.All` のみが記載されており、RSC (`ChatMessage.Read.Chat`) で取得できるかは未確認 (6 章を参照)。
+
+### 4.3 添付ファイルの処理フロー
+
+```
+メッセージごとに
+  └ attachments のうち contentType が reference のものごとに
+      ① contentUrl を共有 ID に変換        u! + URL を Base64URL でエンコード (末尾の = は除く)
+      ② ドライブのアイテムを取得            GET /shares/{共有 ID}/driveItem
+           → driveId・itemId・ファイル名・サイズ・種類 (MIME)・更新日時
+      ③ 取得済みかを判定                    driveId + itemId で重複を除く
+      ④ サイズを判定                        100 MB を超えるものはスキップして記録する
+      ⑤ 本体をダウンロード                  GET /drives/{drive-id}/items/{item-id}/content
+           → 302 で一時的なダウンロード URL ({テナント名}.sharepoint.com / -my.sharepoint.com) へ
+      ⑥ 保存先に保存し、結果に記録          キー → 保存した場所
+```
+
+- 共有 ID を経由すれば、保存先が SharePoint でも OneDrive でも同じ手順で取得できる。
+- ② と ⑤ を分けるのは、③ の重複判定と ④ のサイズ判定をダウンロードの前に行うため (同じファイルが複数のメッセージから参照されることがある)。1 回で本体まで取得する方法 (`GET /shares/{共有 ID}/driveItem/content`) もあるが、これらの判定ができない。
+- ⑤ のダウンロード URL は事前認証済みで、認証ヘッダーは不要。有効期間は短い (数分で切れることがある) ため、取得したらすぐに使う。多くの HTTP クライアント (Graph SDK を含む) はリダイレクトを自動でたどる。
+
+### 4.4 対象外の attachments
+
+| `contentType` | 内容 | 扱い |
+|---|---|---|
+| `reference` | ファイルへのリンク | 対象 (4.3) |
+| `forwardedMessageReference` | 転送されたメッセージ (元のメッセージの内容は `content` に入っている) | 対象外 |
+| カード (`application/vnd.microsoft.card.*` など) | ボットのカードなど (内容は `content` に入っている) | 対象外 |
+
+### 4.5 保存
+
+- 保存先は、保存先の中での相対パス (キー) で指定する形に抽象化し、ローカルのフォルダーとオブジェクトストレージを差し替えられるようにする。キーはオブジェクトストレージのキーとしてそのまま使える形にする (例: `channels/{チーム ID}/{チャネル ID}/...`、`chats/{チャット ID}/...`、`attachments/{driveId}/{itemId}/{ファイル名}`)。
+- **本体はメモリにすべて読み込まず、ストリームで保存先に流す**。添付ファイルは SharePoint・OneDrive のファイルのため、1 ファイルが最大 250 GB になりうる (動画・会議の録画などは数百 MB〜数 GB になることがある)。メモリに読み込むと、ファイルサイズと同時に処理する数に応じてメモリを使う。
+- オブジェクトストレージに保存する場合は、ストレージの SDK のストリーム・マルチパートのアップロードを使う。
+- **100 MB を超えるファイルはダウンロードしない**。② の `size` で判定し、ダウンロードせずにスキップして記録する (動画・会議の録画などの大きいファイルで、バッチの処理時間・保存の費用が膨らむのを防ぐ)。
+- 大きいファイルはダウンロードに時間がかかるため、タイムアウトと、途中で切れた場合の再試行を考慮する (`/content` は範囲を指定した部分的なダウンロードに対応している)。
+
+### 4.6 権限
+
+| 方法 | 読める範囲 | 評価 |
+|---|---|---|
+| `Files.Read.All` / `Sites.Read.All` (Entra ID のアプリケーションの許可) | テナント内の全ての SharePoint・OneDrive | 確実に取得できるが、最小権限の方針と大きくぶつかる (検証はこの権限で行った) |
+| RSC の `File.Read.Group` | アプリを追加したチームのファイル | 2026 年 11 月時点の RSC の権限一覧には「チャネルのファイル・フォルダーの情報を読む」として記載があったが、2026 年 12 月 8 日更新の一覧には記載がない。本体を取得できるかも含めて使えるか未確認。チャットの添付ファイル (OneDrive) は範囲外 |
+| Selected 系の権限 (`Sites.Selected`・`Files.SelectedOperations.Selected` など) | 管理者・所有者が明示的に許可したサイト・ライブラリ・ファイルだけ | Entra ID で同意しただけではアクセスできず、対象ごとに許可を割り当てる必要がある。チャネルのファイル (チームのサイト) をサイト単位で絞れる可能性がある。OneDrive も対象とされているが、ユーザーごとの割り当てが必要で、チャットの添付ファイルに現実的に使えるかは要検討 |
+
+- チャネルの添付ファイルは、チーム単位の RSC と Selected 系の権限の組み合わせで、最小権限に近づけられる可能性がある。
+- チャットの添付ファイル (各ユーザーの OneDrive) は、どの方法でも範囲を絞りにくい。チャネルの添付ファイルだけを対象にすることも選択肢になる。
+
+### 4.7 注意点
+
+| 観点 | 内容 |
+|---|---|
+| 取得できるのは最新版 | 添付ファイルはファイルへのリンクのため、投稿後にファイルが編集されていると、投稿時点ではなく現在の内容を取得する |
+| ファイルが無い | 投稿後に削除・移動されたファイルや、退職者の OneDrive にあったファイルは取得できない (`404` など)。スキップして記録する |
+| SharePoint・OneDrive 以外へのリンク | チャネルでは外部のストレージ (Box など) のファイルも添付でき、共有 ID では取得できない。スキップして記録する |
+| ネットワーク | 本体のダウンロード先として、顧客のテナントごとに `{テナント名}.sharepoint.com` と `{テナント名}-my.sharepoint.com` への通信の許可が必要 (中国版は SharePoint のドメインが異なる) |
+| 流量制限 | SharePoint・OneDrive には、Teams とは別の流量制限がかかる。添付ファイルが多い場合の処理時間を見積もる |
+| 権限のないファイル | `403` はスキップして記録する |
+
+---
+
+## 5. チャネルとチャットの比較
 
 | | チャネル | チャット |
 |---|---|---|
@@ -210,14 +287,15 @@ GET /chats/{chat-id}/messages
 
 ---
 
-## 5. 未確認事項・検討事項
+## 6. 未確認事項・検討事項
 
 | 事項 | 内容 |
 |---|---|
 | 1 対 1 チャットの RSC | 1 対 1 チャットにアプリを追加して、RSC でメッセージを読めるか。読めない場合、この方式では 1 対 1 チャットを取得できない |
 | チャットへのアプリの追加の運用 | 対象ユーザーが新しいチャットを始めるたびに、アプリの追加が必要になる。追加されるまでの間のメッセージは取得できない |
 | チャットの本文の画像 | チャットの `hostedContents` の取得は、公式ドキュメント上アプリケーションの許可では `Chat.Read.All` (テナント全体) のみが記載されており、RSC (`ChatMessage.Read.Chat`) で取得できるか確認が必要 |
-| 添付ファイルの本体の権限 | 本体の取得 (`/shares`・`/drives`) は、検証では `Files.Read.All` (テナント全体の SharePoint・OneDrive を読める権限) で確認した。RSC の `File.Read.Group` で取得できるかは未確認で、チャットの添付ファイル (送信者の OneDrive) は RSC の範囲外になる。最小権限との兼ね合いで、添付ファイルの本体を取得するかどうかを含めて検討が必要 |
+| 添付ファイルの本体の権限 | どの権限で取得するか (4.6 を参照)。RSC の `File.Read.Group` が使えるか (最新の権限一覧に記載がない)、Selected 系の権限でチームのサイト・OneDrive を絞れるかの確認と、添付ファイルの本体を取得するかどうか (チャネルだけにするか) の判断が必要 |
+| 外部ストレージのファイルの添付 | Box などの外部ストレージのファイルを添付した場合に、`attachments` がどのような形 (`contentType`・`contentUrl`) になるか |
 | チャットのメッセージの削除 | 削除したチャットのメッセージが、`deletedDateTime` 付きで最終更新日時の絞り込みに返るか |
 | 削除によるスレッドの並び順 | チャネルで返信や投稿を削除した場合に、スレッドの並び順が変わるか (変わる場合、止める条件に影響する可能性がある) |
 | 返信が 200 件を超えるスレッド | `replies@odata.nextLink` の動作 |
@@ -233,5 +311,9 @@ GET /chats/{chat-id}/messages
 - [List chats](https://learn.microsoft.com/en-us/graph/api/chat-list?view=graph-rest-1.0)
 - [List messages in a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-messages?view=graph-rest-1.0)
 - [Get chatMessageHostedContent](https://learn.microsoft.com/en-us/graph/api/chatmessagehostedcontent-get?view=graph-rest-1.0)
+- [Accessing shared driveItems (shares)](https://learn.microsoft.com/en-us/graph/api/shares-get?view=graph-rest-1.0)
+- [Download driveItem content](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content?view=graph-rest-1.0)
+- [Overview of Selected permissions in OneDrive and SharePoint](https://learn.microsoft.com/en-us/graph/permissions-selected-overview)
+- [SharePoint limits](https://learn.microsoft.com/en-us/office365/servicedescriptions/sharepoint-online-service-description/sharepoint-online-limits)
 - [Resource-specific consent for Teams agents and apps](https://learn.microsoft.com/en-us/microsoftteams/platform/graph-api/rsc/resource-specific-consent)
 - [Microsoft Graph service-specific throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits)
