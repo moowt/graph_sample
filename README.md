@@ -25,6 +25,8 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `TeamsImageDownloader.java` | Teams のメッセージの本文に貼った画像の取得・保存 |
 | `TeamsAttachmentDownloader.java` | Teams のメッセージの添付ファイル (SharePoint / OneDrive) の取得・保存 |
 | `FileStorage.java` / `LocalFileStorage.java` | 本文の画像・添付ファイルの保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
+| `StorageKeys.java` | 保存先のキー (保存先の中での相対パス) の組み立て |
+| `TeamsJson.java` | Teams の取得結果 (出力 JSON) のキー |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 
@@ -449,7 +451,9 @@ teams.chat.download-attachments=false       # チャットの添付ファイル
 | `too-large` | 100 MB を超える |
 | `inaccessible` | 403。権限がない、またはファイルが無い (共有 ID で解決できない場合、Graph は両者を区別せず 403 を返す) |
 | `not-found` | 404 |
-| `unsupported` | SharePoint / OneDrive 以外へのリンク (Box などの外部ストレージ) |
+| `unsupported` | SharePoint / OneDrive 以外へのリンク (チームに追加した Box などのクラウド ストレージ サービスのファイル) |
+
+- `unsupported` のリンクについて: チームのファイルの保存先は SharePoint のまま変わらない。Teams 管理センターの [Teams 設定] > [ファイル] で許可されていると、Box・Dropbox・Google ドライブ・Citrix ファイル・Egnyte を、チーム内のクラウド ストレージ サービスとして追加でき、そこにあるファイルもメッセージで共有できる。このファイルは各サービス側にあり、Graph API では取得できない。
 
 - 本体は、テナントの SharePoint (`{テナント名}.sharepoint.com`)・OneDrive (`{テナント名}-my.sharepoint.com`) にリダイレクトされてダウンロードされる。外向きの通信先を制限している環境では、これらのホストの許可が必要。
 - 取得できるのは、投稿の時点ではなく現在の内容 (添付ファイルはファイルへのリンクのため)。

@@ -87,70 +87,88 @@ public final class App {
     /**
      * Teams のチャネルメッセージ・チャットメッセージのうち、対象を指定したものを取得し、1 つの JSON にまとめて返す。
      * 指定しなかった方のキー (teams / chats) は出力しない。
+     * 本文の画像・添付ファイルは、チャネル・チャットそれぞれの設定に従って保存し、結果の一覧を追加する。
      */
     private static JsonElement fetchTeams(GraphServiceClient client, GraphJsonClient graph,
                                           AppConfig.TeamsSettings settings, String tenantId) {
         System.err.println("基準日時: " + settings.since()
                 + " (チャネル: この日時以降に作成されたメッセージ / チャット: この日時より後に更新されたメッセージ)");
+        FileDownloaders downloaders = null;
+        if (settings.channelFiles().any() || settings.chatFiles().any()) {
+            System.err.println("本文の画像・添付ファイルの保存先: " + settings.downloadDir());
+            downloaders = FileDownloaders.create(client, graph, new LocalFileStorage(settings.downloadDir()));
+        }
+
         JsonObject result = new JsonObject();
-        result.addProperty("source", AppConfig.Source.TEAMS.key());
-        result.addProperty("since", settings.since().toString());
+        result.addProperty(TeamsJson.SOURCE, AppConfig.Source.TEAMS.key());
+        result.addProperty(TeamsJson.SINCE, settings.since().toString());
         if (settings.fetchesChannels()) {
             System.err.println("チャネルの対象チーム: " + String.join(", ", settings.channelTeamIds()));
-            result.add("teams", new TeamsChannelService(client, graph)
-                    .fetchMessages(settings.channelTeamIds(), settings.since()));
+            JsonArray teams = new TeamsChannelService(client, graph)
+                    .fetchMessages(settings.channelTeamIds(), settings.since());
+            if (settings.channelFiles().any()) {
+                downloadChannelFiles(teams, settings.channelFiles(), downloaders);
+            }
+            result.add(TeamsJson.TEAMS, teams);
         }
         if (settings.fetchesChats()) {
             System.err.println("チャットの対象ユーザー: " + String.join(", ", settings.chatUsers()));
-            result.add("chats", new TeamsChatService(client, graph, tenantId)
-                    .fetchMessages(settings.chatUsers(), settings.since()));
-        }
-        if (settings.channelFiles().any() || settings.chatFiles().any()) {
-            System.err.println("本文の画像・添付ファイルの保存先: " + settings.downloadDir());
-            downloadFiles(result, settings, client, graph, new LocalFileStorage(settings.downloadDir()));
+            JsonArray chats = new TeamsChatService(client, graph, tenantId)
+                    .fetchMessages(settings.chatUsers(), settings.since());
+            if (settings.chatFiles().any()) {
+                downloadChatFiles(chats, settings.chatFiles(), downloaders);
+            }
+            result.add(TeamsJson.CHATS, chats);
         }
         return result;
     }
 
     /**
-     * 取得したメッセージの本文の画像・添付ファイルを、チャネル・チャットそれぞれの設定に従って保存し、
-     * チャネル・チャットごとに結果の一覧 (images / attachments) を追加する。
-     * 本文の画像のキーは channels/{チーム ID}/{チャネル ID}/... と chats/{チャット ID}/...、
-     * 添付ファイルのキーは attachments/{driveId}/{itemId}/{ファイル名} (同じファイルは 1 回だけ保存する)。
+     * 本文の画像・添付ファイルの取得処理。チャネルとチャットで同じインスタンスを使い、
+     * 両方から参照される添付ファイルも 1 回だけ保存する。
      */
-    private static void downloadFiles(JsonObject result, AppConfig.TeamsSettings settings,
-                                      GraphServiceClient client, GraphJsonClient graph, FileStorage storage) {
-        TeamsImageDownloader images = new TeamsImageDownloader(graph, storage);
-        TeamsAttachmentDownloader attachments = new TeamsAttachmentDownloader(client, graph, storage);
-        if (result.has("teams")) {
-            for (JsonElement team : result.getAsJsonArray("teams")) {
-                String teamId = team.getAsJsonObject().get("teamId").getAsString();
-                for (JsonElement element : team.getAsJsonObject().getAsJsonArray("channels")) {
-                    JsonObject channel = element.getAsJsonObject();
-                    String keyPrefix = "channels/" + TeamsImageDownloader.safeName(teamId)
-                            + "/" + TeamsImageDownloader.safeName(channel.get("channelId").getAsString());
-                    addFiles(channel, settings.channelFiles(), keyPrefix, images, attachments);
-                }
-            }
+    private record FileDownloaders(TeamsImageDownloader images, TeamsAttachmentDownloader attachments) {
+        static FileDownloaders create(GraphServiceClient client, GraphJsonClient graph, FileStorage storage) {
+            return new FileDownloaders(new TeamsImageDownloader(graph, storage),
+                    new TeamsAttachmentDownloader(client, graph, storage));
         }
-        if (result.has("chats")) {
-            for (JsonElement element : result.getAsJsonArray("chats")) {
-                JsonObject chat = element.getAsJsonObject();
-                String keyPrefix = "chats/" + TeamsImageDownloader.safeName(chat.get("chatId").getAsString());
-                addFiles(chat, settings.chatFiles(), keyPrefix, images, attachments);
+    }
+
+    /** チャネルごとに、本文の画像 (キーは channels/{チーム ID}/{チャネル ID}/...)・添付ファイルを保存し、結果を追加する。 */
+    private static void downloadChannelFiles(JsonArray teams, AppConfig.FileDownloads settings, FileDownloaders downloaders) {
+        for (JsonElement t : teams) {
+            JsonObject team = t.getAsJsonObject();
+            String teamId = team.get(TeamsJson.TEAM_ID).getAsString();
+            for (JsonElement c : team.getAsJsonArray(TeamsJson.CHANNELS)) {
+                JsonObject channel = c.getAsJsonObject();
+                String imageKeyPrefix = StorageKeys.join("channels", StorageKeys.safeName(teamId),
+                        StorageKeys.safeName(channel.get(TeamsJson.CHANNEL_ID).getAsString()));
+                addFiles(channel, settings, imageKeyPrefix, downloaders);
             }
         }
     }
 
-    /** 1 つのチャネル・チャットについて、設定に従って本文の画像・添付ファイルを保存し、結果を追加する。 */
-    private static void addFiles(JsonObject container, AppConfig.FileDownloads downloads, String imageKeyPrefix,
-                                 TeamsImageDownloader images, TeamsAttachmentDownloader attachments) {
-        JsonArray messages = container.getAsJsonArray("messages");
-        if (downloads.images()) {
-            container.add("images", images.download(messages, imageKeyPrefix));
+    /** チャットごとに、本文の画像 (キーは chats/{チャット ID}/...)・添付ファイルを保存し、結果を追加する。 */
+    private static void downloadChatFiles(JsonArray chats, AppConfig.FileDownloads settings, FileDownloaders downloaders) {
+        for (JsonElement c : chats) {
+            JsonObject chat = c.getAsJsonObject();
+            String imageKeyPrefix = StorageKeys.join("chats", StorageKeys.safeName(chat.get(TeamsJson.CHAT_ID).getAsString()));
+            addFiles(chat, settings, imageKeyPrefix, downloaders);
         }
-        if (downloads.attachments()) {
-            container.add("attachments", attachments.download(messages));
+    }
+
+    /**
+     * 1 つのチャネル・チャットについて、設定に従って本文の画像・添付ファイルを保存し、結果 (images / attachments) を追加する。
+     * 添付ファイルのキーは attachments/{driveId}/{itemId}/{ファイル名} (チャネル・チャットによらない)。
+     */
+    private static void addFiles(JsonObject container, AppConfig.FileDownloads settings, String imageKeyPrefix,
+                                 FileDownloaders downloaders) {
+        JsonArray messages = container.getAsJsonArray(TeamsJson.MESSAGES);
+        if (settings.images()) {
+            container.add(TeamsJson.IMAGES, downloaders.images().download(messages, imageKeyPrefix));
+        }
+        if (settings.attachments()) {
+            container.add(TeamsJson.ATTACHMENTS, downloaders.attachments().download(messages));
         }
     }
 

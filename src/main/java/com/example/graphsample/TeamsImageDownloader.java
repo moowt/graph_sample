@@ -79,7 +79,7 @@ public final class TeamsImageDownloader {
                 }
                 index++;
                 String alt = attribute(ALT, tag.group());
-                String key = keyPrefix + "/" + safeName(messageId) + "-" + index + extension(alt);
+                String key = StorageKeys.join(keyPrefix, StorageKeys.safeName(messageId) + "-" + index + extension(alt));
                 String location;
                 try {
                     location = graph.download(GraphJsonClient.getRequest(src), data -> storage.save(key, data));
@@ -100,17 +100,6 @@ public final class TeamsImageDownloader {
             }
         }
         return saved;
-    }
-
-    /**
-     * ID などをキー (ファイル名・フォルダー名) に使える形にする。英数字と {@code . _ -} 以外を {@code _} に置き換える
-     * (チャネル ID・チャット ID に含まれる {@code :} や {@code @} は、OS やストレージによっては使えないため)。
-     *
-     * @param value 元の文字列
-     * @return ファイル名に使える文字列
-     */
-    public static String safeName(String value) {
-        return value.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
     /** img タグから属性の値を取り出す (HTML の &amp;amp; は & に戻す)。無ければ null。 */

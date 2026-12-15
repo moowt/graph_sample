@@ -51,7 +51,7 @@ public final class TeamsAttachmentDownloader {
     private final GraphServiceClient client;
     private final GraphJsonClient graph;
     private final FileStorage storage;
-    /** 取得済みのファイル (driveId/itemId → 保存結果)。 */
+    /** 取得済みのファイル ({driveId}/{itemId} → 保存結果)。 */
     private final Map<String, JsonObject> savedFiles = new HashMap<>();
 
     /**
@@ -83,9 +83,6 @@ public final class TeamsAttachmentDownloader {
      *
      * <p>理由: too-large は 100 MB 超、inaccessible は 403 (権限がない、またはファイルが無い)、
      * not-found は 404、unsupported は SharePoint / OneDrive 以外へのリンクなど (共有 ID で扱えないもの)。
-     *
-     * <pre>
-     * </pre>
      *
      * @param messages Graph API が返したメッセージの配列
      * @return 添付ファイルごとの結果
@@ -140,7 +137,8 @@ public final class TeamsAttachmentDownloader {
         result.addProperty("itemId", itemId);
         result.addProperty("size", size);
 
-        JsonObject saved = savedFiles.get(driveId + "/" + itemId);
+        String fileId = StorageKeys.join(driveId, itemId);
+        JsonObject saved = savedFiles.get(fileId);
         if (saved != null) {
             result.addProperty("status", "saved");
             result.add("key", saved.get("key"));
@@ -151,8 +149,8 @@ public final class TeamsAttachmentDownloader {
             skip(result, "too-large", size + " バイト");
             return;
         }
-        String key = "attachments/" + TeamsImageDownloader.safeName(driveId) + "/" + TeamsImageDownloader.safeName(itemId)
-                + "/" + safeFileName(stringOrNull(item, "name"));
+        String key = StorageKeys.join("attachments", StorageKeys.safeName(driveId), StorageKeys.safeName(itemId),
+                StorageKeys.safeFileName(stringOrNull(item, "name")));
         String location;
         try {
             location = graph.download(client.drives().byDriveId(driveId).items().byDriveItemId(itemId).content()
@@ -164,7 +162,7 @@ public final class TeamsAttachmentDownloader {
         result.addProperty("status", "saved");
         result.addProperty("key", key);
         result.addProperty("location", location);
-        savedFiles.put(driveId + "/" + itemId, result);
+        savedFiles.put(fileId, result);
     }
 
     /**
@@ -199,19 +197,5 @@ public final class TeamsAttachmentDownloader {
         result.addProperty("reason", reason);
         System.err.println("スキップ: 添付ファイル " + stringOrNull(result, "name")
                 + " (メッセージ " + stringOrNull(result, "messageId") + ") (" + reason + ": " + detail + ")");
-    }
-
-    /**
-     * ファイル名をキーに使える形にする。日本語などはそのまま残し、パスの区切りや OS で使えない記号・制御文字を {@code _} に置き換える。
-     *
-     * @param name ファイル名 (null なら "file")
-     * @return キーに使えるファイル名
-     */
-    static String safeFileName(String name) {
-        if (name == null || name.isBlank()) {
-            return "file";
-        }
-        String safe = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
-        return safe.isEmpty() || safe.equals(".") || safe.equals("..") ? "file" : safe;
     }
 }

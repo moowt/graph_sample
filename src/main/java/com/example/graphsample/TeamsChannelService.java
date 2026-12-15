@@ -88,10 +88,10 @@ public final class TeamsChannelService {
                 String displayName = stringOrNull(channel, "displayName");
                 try {
                     JsonObject out = new JsonObject();
-                    out.addProperty("channelId", channelId);
-                    out.addProperty("displayName", displayName);
-                    out.addProperty("membershipType", stringOrNull(channel, "membershipType"));
-                    out.add("messages", fetchChannelMessages(teamId, channelId, since));
+                    out.addProperty(TeamsJson.CHANNEL_ID, channelId);
+                    out.addProperty(TeamsJson.DISPLAY_NAME, displayName);
+                    out.addProperty(TeamsJson.MEMBERSHIP_TYPE, stringOrNull(channel, "membershipType"));
+                    out.add(TeamsJson.MESSAGES, fetchChannelMessages(teamId, channelId, since));
                     channelsOut.add(out);
                 } catch (ODataError e) {
                     if (!isForbiddenOrNotFound(e)) {
@@ -101,8 +101,8 @@ public final class TeamsChannelService {
                 }
             }
             JsonObject team = new JsonObject();
-            team.addProperty("teamId", teamId);
-            team.add("channels", channelsOut);
+            team.addProperty(TeamsJson.TEAM_ID, teamId);
+            team.add(TeamsJson.CHANNELS, channelsOut);
             teamsOut.add(team);
         }
         return teamsOut;
