@@ -262,6 +262,16 @@ public final class GraphJsonClient {
     }
 
     /**
+     * 一時的なエラーで取得できなかった対象と、エラーの内容を標準エラー出力に表示する ({@code 失敗: {対象} ({エラー})})。
+     *
+     * @param target 対象 (例: {@code 添付ファイル 資料.pdf (メッセージ 123)})
+     * @param error  エラーの内容 (例: {@code HTTP 500 generalException})
+     */
+    public static void warnFailed(String target, String error) {
+        System.err.println("失敗: " + target + " (" + error + ")");
+    }
+
+    /**
      * エラーを表示用の短い文字列にする (例: {@code HTTP 403 Forbidden})。
      *
      * @param e Graph API のエラー

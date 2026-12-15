@@ -9,6 +9,9 @@ import java.io.InputStream;
  * キーはオブジェクトストレージのキーとしてもそのまま使える形にする。
  * 保存先を変える場合 (オブジェクトストレージなど) は、このインターフェースの実装を追加する。
  * データはストリームで受け取り、ファイル全体をメモリに読み込まずに保存する。
+ *
+ * <p>保存は、すべて成功するか、何も残さない (途中で失敗した場合に、書きかけのデータや壊れたデータを残さない)。
+ * 同じキーで既に保存されているデータは、新しいデータを最後まで受け取れた場合にだけ置き換える。
  */
 public interface FileStorage {
 
@@ -19,7 +22,8 @@ public interface FileStorage {
      * @param key  保存先の中での相対パス (例: {@code attachments/{driveId}/{itemId}/資料.pdf})
      * @param data 保存するデータ
      * @return 保存した場所 (ローカルならファイルのパス、オブジェクトストレージなら URL など)
-     * @throws java.io.UncheckedIOException 保存に失敗した場合
+     * @throws java.io.UncheckedIOException {@code data} の読み込みに失敗した場合 (ダウンロード中の通信エラーなど)
+     * @throws FileStorageException 保存先への書き込みに失敗した場合
      */
     String save(String key, InputStream data);
 }
