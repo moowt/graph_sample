@@ -3,6 +3,7 @@ package com.example.graphsample;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.example.graphsample.FileDownloadResult.SkipReason;
 import com.microsoft.graph.models.odataerrors.ODataError;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -56,7 +57,7 @@ public final class TeamsImageDownloader {
      *  "reason": "inaccessible" | "not-found"}                            (skipped の場合)
      * </pre>
      *
-     * <p>理由: inaccessible は 403 (権限がない)、not-found は 404 (見つからない)。
+     * <p>理由 ({@link FileDownloadResult.SkipReason}): inaccessible は 403 (権限がない)、not-found は 404 (見つからない)。
      *
      * @param messages  Graph API が返したメッセージの配列
      * @param keyPrefix キーの先頭部分 (例: {@code channels/{チーム ID}/{チャネル ID}})
@@ -90,17 +91,14 @@ public final class TeamsImageDownloader {
                 String key = StorageKeys.join(keyPrefix, StorageKeys.safeName(messageId) + "-" + index + extension(alt));
                 try {
                     String location = graph.download(GraphJsonClient.getRequest(src), data -> storage.save(key, data));
-                    result.addProperty("status", "saved");
-                    result.addProperty("key", key);
-                    result.addProperty("location", location);
+                    FileDownloadResult.markSaved(result, key, location);
                 } catch (ODataError e) {
                     if (!isForbiddenOrNotFound(e)) {
                         throw e;
                     }
-                    String reason = e.getResponseStatusCode() == 403 ? "inaccessible" : "not-found";
-                    result.addProperty("status", "skipped");
-                    result.addProperty("reason", reason);
-                    System.err.println("スキップ: メッセージ " + messageId + " の画像 (" + reason + ": " + describe(e) + ")");
+                    SkipReason reason = SkipReason.of(e);
+                    FileDownloadResult.markSkipped(result, reason);
+                    System.err.println("スキップ: メッセージ " + messageId + " の画像 (" + reason.value() + ": " + describe(e) + ")");
                 }
                 results.add(result);
             }

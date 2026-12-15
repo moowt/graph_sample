@@ -3,6 +3,7 @@ package com.example.graphsample;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.example.graphsample.FileDownloadResult.SkipReason;
 import com.microsoft.graph.models.odataerrors.ODataError;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
 import java.nio.charset.StandardCharsets;
@@ -51,8 +52,12 @@ public final class TeamsAttachmentDownloader {
     private final GraphServiceClient client;
     private final GraphJsonClient graph;
     private final FileStorage storage;
-    /** 取得済みのファイル ({driveId}/{itemId} → 保存結果)。 */
-    private final Map<String, JsonObject> savedFiles = new HashMap<>();
+    /** 取得済みのファイル ({driveId}/{itemId} → 保存先)。 */
+    private final Map<String, SavedFile> savedFiles = new HashMap<>();
+
+    /** 保存したファイルの保存先。 */
+    private record SavedFile(String key, String location) {
+    }
 
     /**
      * TeamsAttachmentDownloader を生成する。
@@ -81,7 +86,7 @@ public final class TeamsAttachmentDownloader {
      *  "reason": "too-large" | "inaccessible" | "not-found" | "unsupported"}  (skipped の場合)
      * </pre>
      *
-     * <p>理由: too-large は 100 MB 超、inaccessible は 403 (権限がない、またはファイルが無い)、
+     * <p>理由 ({@link FileDownloadResult.SkipReason}): too-large は 100 MB 超、inaccessible は 403 (権限がない、またはファイルが無い)、
      * not-found は 404、unsupported は SharePoint / OneDrive 以外へのリンクなど (共有 ID で扱えないもの)。
      *
      * @param messages Graph API が返したメッセージの配列
@@ -119,7 +124,7 @@ public final class TeamsAttachmentDownloader {
     /** 1 つの添付ファイルを取得・保存し、結果を {@code result} に書き込む。 */
     private void downloadAttachment(String contentUrl, JsonObject result) {
         if (!isSharePointUrl(contentUrl)) {
-            skip(result, "unsupported", "SharePoint / OneDrive 以外へのリンク");
+            skip(result, SkipReason.UNSUPPORTED, "SharePoint / OneDrive 以外へのリンク");
             return;
         }
         JsonObject item;
@@ -127,7 +132,7 @@ public final class TeamsAttachmentDownloader {
             item = graph.sendForObject(client.shares().bySharedDriveItemId(shareId(contentUrl)).driveItem()
                     .toGetRequestInformation(req -> req.queryParameters.select = DRIVE_ITEM_SELECT));
         } catch (ODataError e) {
-            skip(result, reasonOf(e), describe(e));
+            skip(result, SkipReason.of(e), describe(e));
             return;
         }
         String driveId = item.getAsJsonObject("parentReference").get("driveId").getAsString();
@@ -138,15 +143,13 @@ public final class TeamsAttachmentDownloader {
         result.addProperty("size", size);
 
         String fileId = StorageKeys.join(driveId, itemId);
-        JsonObject saved = savedFiles.get(fileId);
+        SavedFile saved = savedFiles.get(fileId);
         if (saved != null) {
-            result.addProperty("status", "saved");
-            result.add("key", saved.get("key"));
-            result.add("location", saved.get("location"));
+            FileDownloadResult.markSaved(result, saved.key(), saved.location());
             return;
         }
         if (size > MAX_SIZE) {
-            skip(result, "too-large", size + " バイト");
+            skip(result, SkipReason.TOO_LARGE, size + " バイト");
             return;
         }
         String key = StorageKeys.join("attachments", StorageKeys.safeName(driveId), StorageKeys.safeName(itemId),
@@ -156,13 +159,11 @@ public final class TeamsAttachmentDownloader {
             location = graph.download(client.drives().byDriveId(driveId).items().byDriveItemId(itemId).content()
                     .toGetRequestInformation(), body -> storage.save(key, body));
         } catch (ODataError e) {
-            skip(result, reasonOf(e), describe(e));
+            skip(result, SkipReason.of(e), describe(e));
             return;
         }
-        result.addProperty("status", "saved");
-        result.addProperty("key", key);
-        result.addProperty("location", location);
-        savedFiles.put(fileId, result);
+        FileDownloadResult.markSaved(result, key, location);
+        savedFiles.put(fileId, new SavedFile(key, location));
     }
 
     /**
@@ -182,20 +183,9 @@ public final class TeamsAttachmentDownloader {
         return m.find() && SHAREPOINT_HOST.matcher(m.group(1)).matches();
     }
 
-    /** 403 は権限がない (またはファイルが無い)、404 は見つからない、400 は共有 ID で扱えないリンク。それ以外は再送出する。 */
-    private static String reasonOf(ODataError e) {
-        return switch (e.getResponseStatusCode()) {
-            case 403 -> "inaccessible";
-            case 404 -> "not-found";
-            case 400 -> "unsupported";
-            default -> throw e;
-        };
-    }
-
-    private static void skip(JsonObject result, String reason, String detail) {
-        result.addProperty("status", "skipped");
-        result.addProperty("reason", reason);
+    private static void skip(JsonObject result, SkipReason reason, String detail) {
+        FileDownloadResult.markSkipped(result, reason);
         System.err.println("スキップ: 添付ファイル " + stringOrNull(result, "name")
-                + " (メッセージ " + stringOrNull(result, "messageId") + ") (" + reason + ": " + detail + ")");
+                + " (メッセージ " + stringOrNull(result, "messageId") + ") (" + reason.value() + ": " + detail + ")");
     }
 }
