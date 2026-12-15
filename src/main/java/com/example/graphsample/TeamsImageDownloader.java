@@ -12,7 +12,7 @@ import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
 import static com.example.graphsample.GraphJsonClient.stringOrNull;
 
 /**
- * Teams のメッセージの本文に貼った画像 (hostedContents) を取得し、{@link ImageStorage} に保存する。
+ * Teams のメッセージの本文に貼った画像 (hostedContents) を取得し、{@link FileStorage} に保存する。
  *
  * <p>本文の HTML にある {@code <img src=".../hostedContents/{id}/$value">} の URL を Graph API で呼ぶ。
  * 画像はメッセージと一体で保存されているため、メッセージを読む権限で取得できる
@@ -30,7 +30,7 @@ public final class TeamsImageDownloader {
     private static final Pattern EXTENSION = Pattern.compile("\\.([A-Za-z0-9]{1,5})$");
 
     private final GraphJsonClient graph;
-    private final ImageStorage storage;
+    private final FileStorage storage;
 
     /**
      * TeamsImageDownloader を生成する。
@@ -38,7 +38,7 @@ public final class TeamsImageDownloader {
      * @param graph   リクエストを送り、応答を受け取るクライアント
      * @param storage 画像の保存先
      */
-    public TeamsImageDownloader(GraphJsonClient graph, ImageStorage storage) {
+    public TeamsImageDownloader(GraphJsonClient graph, FileStorage storage) {
         this.graph = graph;
         this.storage = storage;
     }
@@ -80,9 +80,9 @@ public final class TeamsImageDownloader {
                 index++;
                 String alt = attribute(ALT, tag.group());
                 String key = keyPrefix + "/" + safeName(messageId) + "-" + index + extension(alt);
-                byte[] bytes;
+                String location;
                 try {
-                    bytes = graph.download(src);
+                    location = graph.download(GraphJsonClient.getRequest(src), data -> storage.save(key, data));
                 } catch (ODataError e) {
                     if (!isForbiddenOrNotFound(e)) {
                         throw e;
@@ -95,7 +95,7 @@ public final class TeamsImageDownloader {
                 entry.addProperty("src", src);
                 entry.addProperty("alt", alt);
                 entry.addProperty("key", key);
-                entry.addProperty("location", storage.save(key, bytes));
+                entry.addProperty("location", location);
                 saved.add(entry);
             }
         }

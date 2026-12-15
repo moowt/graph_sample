@@ -22,8 +22,9 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `MailSearchCriteria.java` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
 | `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
 | `TeamsChatService.java` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
-| `TeamsImageDownloader.java` | Teams のメッセージの本文に貼った画像の取得・保存 (`teams.download-dir` を指定した場合) |
-| `ImageStorage.java` / `LocalImageStorage.java` | 画像の保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
+| `TeamsImageDownloader.java` | Teams のメッセージの本文に貼った画像の取得・保存 |
+| `TeamsAttachmentDownloader.java` | Teams のメッセージの添付ファイル (SharePoint / OneDrive) の取得・保存 |
+| `FileStorage.java` / `LocalFileStorage.java` | 本文の画像・添付ファイルの保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 
@@ -343,8 +344,12 @@ teams.chat.users=user1@contoso.onmicrosoft.com,user2@contoso.onmicrosoft.com
 # 基準日時 (どちらか一方を指定)
 teams.since=2026-12-01
 # teams.days=1
-# 本文に貼った画像を保存するフォルダー (任意。指定しなければ画像は取得しない)
-# teams.download-dir=./teams-images
+# 本文の画像・添付ファイルの取得 (任意。既定はすべて取得しない)
+# teams.download-dir=./teams-files
+# teams.channel.download-images=true
+# teams.channel.download-attachments=true
+# teams.chat.download-images=true
+# teams.chat.download-attachments=true
 ```
 
 | キー | 説明 |
@@ -353,7 +358,9 @@ teams.since=2026-12-01
 | `teams.channel.team-ids` | チャネルメッセージを取得するチームの ID (カンマ区切り)。チーム ID は、Teams の「チームへのリンクを取得」で得られる URL の `groupId` で確認できる |
 | `teams.chat.users` | チャットメッセージを取得するユーザーの ID または UPN (カンマ区切り) |
 | `teams.since` / `teams.days` | 基準日時。どちらか一方が必須 (形式は `mail.since` / `mail.days` と同じ) |
-| `teams.download-dir` | 本文に貼った画像を保存するフォルダー (任意)。指定した場合だけ画像を取得する ([本文の画像の保存](#本文の画像の保存)) |
+| `teams.channel.download-images` / `teams.channel.download-attachments` | チャネルの本文に貼った画像 / 添付ファイルを取得するか (`true` / `false`、既定 `false`) ([本文の画像・添付ファイルの保存](#本文の画像添付ファイルの保存)) |
+| `teams.chat.download-images` / `teams.chat.download-attachments` | チャットの本文に貼った画像 / 添付ファイルを取得するか (`true` / `false`、既定 `false`) |
+| `teams.download-dir` | 本文の画像・添付ファイルを保存するフォルダー。上のいずれかを `true` にする場合は必須 |
 
 - `teams.channel.team-ids` と `teams.chat.users` は、指定したものだけを取得する。少なくとも一方は必須。
 
@@ -377,6 +384,7 @@ teams.since=2026-12-01
 - プライベートチャネル・共有チャネルは、RSC ではチームに追加しただけでは読めない。チャネルにもアプリを追加する (追加していないチャネルはスキップされる)。
 - RSC でチャットを読む場合、対象ユーザーが新しいチャットを始めるたびに、そのチャットへのアプリの追加が必要になる。1 対 1 チャットで RSC が使えるかは未確認 (設計メモの 6 章を参照)。
 - Teams を利用するには、利用者に Teams のライセンス (Teams を含むプラン) が割り当てられている必要がある。
+- 添付ファイルを取得する場合は、ファイルを読む権限 (`Files.Read.All`) が別に必要 ([本文の画像・添付ファイルの保存](#本文の画像添付ファイルの保存) を参照)。
 
 ### 動作 (チャネルメッセージ)
 
@@ -408,22 +416,62 @@ teams.since=2026-12-01
 - システムメッセージ (`messageType` が `systemEventMessage`) も含む。
 - チャットの参加者が対象ユーザーだけとは限らない。対象外の社員やゲストの発言も、同じチャットのメッセージとして出力される。
 
-### 本文の画像の保存
+### 本文の画像・添付ファイルの保存
 
-`teams.download-dir` を指定すると、取得したメッセージの本文に貼った画像 (スクリーンショットの貼り付けなど) を取得して保存します。
+チャネル・チャットそれぞれで、本文に貼った画像と添付ファイルを取得するかを設定できます (既定はすべて取得しない)。
+取得したファイルは `teams.download-dir` の下に保存し、出力の各チャネル・チャットに結果の一覧を追加します (メッセージ自体は加工しない)。
+
+```properties
+teams.download-dir=./teams-files
+teams.channel.download-images=true          # チャネルの本文に貼った画像
+teams.channel.download-attachments=true     # チャネルの添付ファイル
+teams.chat.download-images=true             # チャットの本文に貼った画像
+teams.chat.download-attachments=false       # チャットの添付ファイル
+```
+
+**本文に貼った画像** (`images`)
 
 - 本文の HTML の `<img src=".../hostedContents/{id}/$value">` の URL を Graph API で呼ぶ。画像はメッセージと一体で保存されているため、メッセージを読む権限で取得でき、追加の権限は不要 (チャットの画像を RSC の権限で取得できるかは未確認)。
-- ファイルとして添付したもの (`attachments`。SharePoint / OneDrive にある) は対象外。
-- 保存先の中での相対パス (キー) は `channels/{チーム ID}/{チャネル ID}/{メッセージ ID}-{メッセージ内の連番}{拡張子}` と `chats/{チャット ID}/...` (拡張子は本文の `alt` の元のファイル名から付ける)。ID に含まれる `:` や `@` などは `_` に置き換える。
-- 保存先は `ImageStorage` (インターフェース) で切り替えられる。現在の実装はローカルのフォルダー (`LocalImageStorage`。`teams.download-dir` の下にキーのとおり保存) だけ。オブジェクトストレージに置く場合は、キーをそのままオブジェクトのキーに使う実装を追加する。
+- キー (保存先の中での相対パス) は `channels/{チーム ID}/{チャネル ID}/{メッセージ ID}-{メッセージ内の連番}{拡張子}` と `chats/{チャット ID}/...` (拡張子は本文の `alt` の元のファイル名から付ける)。
 - 取得できない画像 (権限がない・見つからない) はスキップして標準エラー出力に表示する。
-- 出力の各チャネル・チャットに、保存した画像の一覧 `images` を追加する (メッセージ自体は加工しない)。`key` は保存先の中での相対パス、`location` は実際に保存した場所 (ローカルならファイルの絶対パス)。
+
+**添付ファイル** (`attachments`)
+
+- `attachments` のうち `contentType` が `reference` (SharePoint / OneDrive のファイルへのリンク) のものを取得する。転送されたメッセージ・カードなどは対象外。
+- 処理: `contentUrl` を共有 ID に変換 → ドライブのアイテムを取得 (`GET /shares/{共有 ID}/driveItem`) → 本体をダウンロード (`GET /drives/{driveId}/items/{itemId}/content`)。チャネル (SharePoint) とチャット (OneDrive) で同じ手順になる。
+- **ファイルを読む権限が別に必要**: アプリケーションの許可で `Files.Read.All` を追加し、管理者の同意を与える (テナント内の全ての SharePoint・OneDrive を読める権限のため、本番での扱いは設計メモの 4.6 を参照)。
+- キーは `attachments/{driveId}/{itemId}/{ファイル名}` (ファイルごと)。同じファイルが複数のメッセージに添付されていても、1 回の実行では 1 回だけダウンロードして保存し、各メッセージの結果は同じキーを指す。
+- 100 MB を超えるファイルはダウンロードしない。
+- 取得できないものはスキップし、結果に理由を記録して標準エラー出力にも表示する。
+
+| `reason` | 意味 |
+|---|---|
+| `too-large` | 100 MB を超える |
+| `inaccessible` | 403。権限がない、またはファイルが無い (共有 ID で解決できない場合、Graph は両者を区別せず 403 を返す) |
+| `not-found` | 404 |
+| `unsupported` | SharePoint / OneDrive 以外へのリンク (Box などの外部ストレージ) |
+
+- 本体は、テナントの SharePoint (`{テナント名}.sharepoint.com`)・OneDrive (`{テナント名}-my.sharepoint.com`) にリダイレクトされてダウンロードされる。外向きの通信先を制限している環境では、これらのホストの許可が必要。
+- 取得できるのは、投稿の時点ではなく現在の内容 (添付ファイルはファイルへのリンクのため)。
+
+**共通**
+
+- ファイルはメモリにすべて読み込まず、ストリームで保存先に書き込む。
+- 保存先は `FileStorage` (インターフェース) で切り替えられる。現在の実装はローカルのフォルダー (`LocalFileStorage`。`teams.download-dir` の下にキーのとおり保存) だけ。オブジェクトストレージに置く場合は、キーをそのままオブジェクトのキーに使う実装を追加する。
+- ID に含まれる `:` や `@` などは `_` に置き換える。ファイル名の日本語はそのまま使うため、OS のロケールが UTF-8 でない環境 (`LANG` が未設定の Linux コンテナーなど) では保存に失敗する。その場合は `LANG=C.UTF-8` などを設定して実行する。
 
 ```json
 "images": [
   { "messageId": "1796361547719", "src": "https://graph.microsoft.com/v1.0/teams/.../hostedContents/.../$value", "alt": "IMG_4438.jpeg",
     "key": "channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg",
-    "location": "/path/to/teams-images/channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg" }
+    "location": "/path/to/teams-files/channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg" }
+],
+"attachments": [
+  { "messageId": "1796359582278", "attachmentId": "1f8fafc6-...", "name": "資料.pdf", "contentUrl": "https://contoso.sharepoint.com/sites/.../資料.pdf",
+    "status": "saved", "driveId": "b!VqY8...", "itemId": "01SKXROK...", "size": 1405340,
+    "key": "attachments/b_VqY8.../01SKXROK.../資料.pdf", "location": "/path/to/teams-files/attachments/b_VqY8.../01SKXROK.../資料.pdf" },
+  { "messageId": "1796400000000", "attachmentId": "...", "name": "録画.mp4", "contentUrl": "https://contoso-my.sharepoint.com/personal/.../録画.mp4",
+    "status": "skipped", "driveId": "b!PBIv...", "itemId": "01LKLPLE...", "size": 524288000, "reason": "too-large" }
 ]
 ```
 

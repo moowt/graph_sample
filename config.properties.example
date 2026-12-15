@@ -79,7 +79,15 @@ teams.chat.users=
 teams.days=1
 teams.since=
 
-# 本文に貼った画像 (hostedContents) を保存するフォルダー (任意)。指定した場合だけ画像を取得する
-#   保存先: {フォルダー}/channels/{チーム ID}/{チャネル ID}/ と {フォルダー}/chats/{チャット ID}/
-#   ファイルとして添付したもの (SharePoint / OneDrive) は対象外
+# 本文の画像・添付ファイルの取得 (任意。true / false、既定はすべて false)
+#   download-images      : 本文に貼った画像 (hostedContents)。追加の権限は不要
+#   download-attachments : 添付ファイル (SharePoint / OneDrive)。Files.Read.All が必要。100 MB を超えるものは取得しない
+teams.channel.download-images=false
+teams.channel.download-attachments=false
+teams.chat.download-images=false
+teams.chat.download-attachments=false
+
+# 本文の画像・添付ファイルの保存先フォルダー。上のいずれかを true にする場合は必須
+#   画像: {フォルダー}/channels/{チーム ID}/{チャネル ID}/... と {フォルダー}/chats/{チャット ID}/...
+#   添付: {フォルダー}/attachments/{driveId}/{itemId}/{ファイル名} (同じファイルは 1 回だけ保存)
 teams.download-dir=

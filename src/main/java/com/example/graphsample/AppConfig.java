@@ -78,9 +78,12 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Credentials credentials,
      * @param channelTeamIds チャネルメッセージを取得するチームの ID (teams.channel.team-ids)。空ならチャネルは取得しない
      * @param chatUsers      チャットメッセージを取得するユーザーの ID または UPN (teams.chat.users)。空ならチャットは取得しない
      * @param since          基準日時 (teams.since / teams.days)
-     * @param downloadDir    本文に貼った画像の保存先 (teams.download-dir)。null なら画像は取得しない
+     * @param downloadDir    本文の画像・添付ファイルの保存先 (teams.download-dir)。どれも取得しない場合は null のこともある
+     * @param channelFiles   チャネルメッセージの本文の画像・添付ファイルを取得するか (teams.channel.download-*)
+     * @param chatFiles      チャットメッセージの本文の画像・添付ファイルを取得するか (teams.chat.download-*)
      */
-    public record TeamsSettings(List<String> channelTeamIds, List<String> chatUsers, Instant since, Path downloadDir) {
+    public record TeamsSettings(List<String> channelTeamIds, List<String> chatUsers, Instant since,
+                                Path downloadDir, FileDownloads channelFiles, FileDownloads chatFiles) {
 
         /**
          * チャネルメッセージを取得するかどうかを返す。
@@ -98,6 +101,24 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Credentials credentials,
          */
         public boolean fetchesChats() {
             return !chatUsers.isEmpty();
+        }
+    }
+
+    /**
+     * 本文の画像・添付ファイルを取得するかどうか。チャネル・チャットそれぞれに持つ。
+     *
+     * @param images      本文に貼った画像を取得するか ({prefix}.download-images)
+     * @param attachments 添付ファイル (SharePoint / OneDrive) を取得するか ({prefix}.download-attachments)
+     */
+    public record FileDownloads(boolean images, boolean attachments) {
+
+        /**
+         * どちらかを取得するかどうかを返す。
+         *
+         * @return 画像または添付ファイルを取得するなら true
+         */
+        public boolean any() {
+            return images || attachments;
         }
     }
 
@@ -302,8 +323,19 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Credentials credentials,
         if (since == null) {
             throw new IllegalStateException("source=teams では teams.since または teams.days で基準日時を指定してください。");
         }
+        FileDownloads channelFiles = new FileDownloads(
+                optionalBoolean(props, "teams.channel.download-images"),
+                optionalBoolean(props, "teams.channel.download-attachments"));
+        FileDownloads chatFiles = new FileDownloads(
+                optionalBoolean(props, "teams.chat.download-images"),
+                optionalBoolean(props, "teams.chat.download-attachments"));
         String downloadDir = optional(props, "teams.download-dir");
-        return new TeamsSettings(channelTeamIds, chatUsers, since, downloadDir == null ? null : Path.of(downloadDir));
+        if (downloadDir == null && (channelFiles.any() || chatFiles.any())) {
+            throw new IllegalStateException(
+                    "teams.*.download-images / download-attachments を true にする場合は、teams.download-dir で保存先を指定してください。");
+        }
+        return new TeamsSettings(channelTeamIds, chatUsers, since,
+                downloadDir == null ? null : Path.of(downloadDir), channelFiles, chatFiles);
     }
 
     /** mail.* を検索条件に変換する。未設定の項目は MailSearchCriteria の既定値になる。 */
@@ -396,6 +428,18 @@ public record AppConfig(Cloud cloud, AuthMode authMode, Credentials credentials,
     private static String optional(Properties props, String key) {
         String value = props.getProperty(key);
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** true / false の値。未設定なら false。それ以外の値はエラー。 */
+    private static boolean optionalBoolean(Properties props, String key) {
+        String value = optional(props, key);
+        if (value == null || value.equalsIgnoreCase("false")) {
+            return false;
+        }
+        if (value.equalsIgnoreCase("true")) {
+            return true;
+        }
+        throw new IllegalArgumentException(key + " は true か false を指定してください: " + value);
     }
 
     /** カンマ区切りの値を一覧にする。空の要素は除く。未設定なら空の一覧。 */
