@@ -1,4 +1,4 @@
-package com.example.graphsample;
+package com.example.graphsample.storage;
 
 /**
  * {@link FileStorage} のキー (保存先の中での相対パス) を組み立てる。

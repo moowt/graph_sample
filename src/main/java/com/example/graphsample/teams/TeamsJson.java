@@ -1,9 +1,12 @@
-package com.example.graphsample;
+package com.example.graphsample.teams;
+
+import com.example.graphsample.teams.files.TeamsAttachmentDownloader;
+import com.example.graphsample.teams.files.TeamsImageDownloader;
 
 /**
  * Teams の取得結果 (標準出力に出す JSON) のキー。
- * 結果を組み立てるクラス ({@link TeamsChannelService} / {@link TeamsChatService} / {@link App}) と、
- * 結果を読んで画像・添付ファイルを保存する処理 ({@link App}) で同じキーを使うため、ここにまとめる。
+ * 結果を組み立てるクラス ({@link TeamsChannelService} / {@link TeamsChatService} / {@code App}) と、
+ * 結果を読んで画像・添付ファイルを保存する処理 ({@code App}) で同じキーを使うため、ここにまとめる。
  *
  * <pre>
  * {"source": "teams", "since": "...",

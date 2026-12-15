@@ -1,9 +1,12 @@
-package com.example.graphsample;
+package com.example.graphsample.teams.files;
 
+import com.example.graphsample.graph.GraphJsonClient;
+import com.example.graphsample.storage.FileStorage;
+import com.example.graphsample.storage.StorageKeys;
+import com.example.graphsample.teams.files.FileDownloadResult.SkipReason;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.example.graphsample.FileDownloadResult.SkipReason;
 import com.microsoft.graph.models.odataerrors.ODataError;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
 import java.nio.charset.StandardCharsets;
@@ -13,9 +16,9 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static com.example.graphsample.GraphJsonClient.describe;
-import static com.example.graphsample.GraphJsonClient.stringOrNull;
-import static com.example.graphsample.GraphJsonClient.warnSkipped;
+import static com.example.graphsample.graph.GraphJsonClient.describe;
+import static com.example.graphsample.graph.GraphJsonClient.stringOrNull;
+import static com.example.graphsample.graph.GraphJsonClient.warnSkipped;
 
 /**
  * Teams のメッセージの添付ファイル (SharePoint / OneDrive にあるファイル) を取得し、{@link FileStorage} に保存する。

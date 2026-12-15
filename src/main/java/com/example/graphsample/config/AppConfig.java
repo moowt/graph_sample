@@ -1,5 +1,6 @@
-package com.example.graphsample;
+package com.example.graphsample.config;
 
+import com.example.graphsample.mail.MailSearchCriteria;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;

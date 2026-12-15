@@ -12,22 +12,25 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 
 ## 構成
 
-| ファイル | 役割 |
-|---|---|
-| `App.java` | エントリーポイント。設定の取得対象 (`source`) に応じて取得を行い、応答 JSON を出力 |
-| `AppConfig.java` | `config.properties` の読み込み・検証 (認証・接続先・取得対象・取得内容)、接続先クラウド (グローバル版 / 中国版) の定義 |
-| `GraphClientFactory.java` | 資格情報 (シークレット / 証明書)・接続先クラウドに応じた `GraphServiceClient` の生成 |
-| `GraphJsonClient.java` | Graph API を呼び、応答 JSON をそのまま受け取る共通処理 (ページング・Prefer ヘッダー・エラー判定の補助を含む) |
-| `MailService.java` | メール取得 (`/users/{mail.user}` のメールボックスを読む。委任アクセスでは `/me`) |
-| `MailSearchCriteria.java` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
-| `TeamsChannelService.java` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
-| `TeamsChatService.java` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
-| `TeamsImageDownloader.java` | Teams のメッセージの本文に貼った画像の取得・保存 |
-| `TeamsAttachmentDownloader.java` | Teams のメッセージの添付ファイル (SharePoint / OneDrive) の取得・保存 |
-| `FileStorage.java` / `LocalFileStorage.java` | 本文の画像・添付ファイルの保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
-| `StorageKeys.java` | 保存先のキー (保存先の中での相対パス) の組み立て |
-| `FileDownloadResult.java` | 本文の画像・添付ファイルの取得結果 (`status` / `reason` の値) |
-| `TeamsJson.java` | Teams の取得結果 (出力 JSON) のキー |
+ソースは `src/main/java/com/example/graphsample/` の下に、パッケージごとに置いています。
+
+| パッケージ | クラス | 役割 |
+|---|---|---|
+| (直下) | `App` | エントリーポイント。設定の取得対象 (`source`) に応じて取得を行い、応答 JSON を出力 |
+| `config` | `AppConfig` | `config.properties` の読み込み・検証 (認証・接続先・取得対象・取得内容)、接続先クラウド (グローバル版 / 中国版) の定義 |
+| | `CertificateFormat` | 証明書ファイルの形式 (PEM / PFX) の判定 |
+| `graph` | `GraphClientFactory` | 資格情報 (シークレット / 証明書)・接続先クラウドに応じた `GraphServiceClient` の生成 |
+| | `GraphJsonClient` | Graph API を呼び、応答 JSON をそのまま受け取る共通処理 (ページング・Prefer ヘッダー・スキップするエラーの判定の補助を含む) |
+| `mail` | `MailService` | メール取得 (`/users/{mail.user}` のメールボックスを読む。委任アクセスでは `/me`) |
+| | `MailSearchCriteria` | 一覧の検索条件 (フォルダー・期間・並び順・件数) |
+| `teams` | `TeamsChannelService` | Teams のチャネルメッセージ取得 (対象チームの全チャネルから、基準日時以降に作成された投稿・返信を取得) |
+| | `TeamsChatService` | Teams のチャットメッセージ取得 (対象ユーザーのチャットから、基準日時より後に更新されたメッセージを取得) |
+| | `TeamsJson` | Teams の取得結果 (出力 JSON) のキー |
+| `teams.files` | `TeamsImageDownloader` | Teams のメッセージの本文に貼った画像の取得・保存 |
+| | `TeamsAttachmentDownloader` | Teams のメッセージの添付ファイル (SharePoint / OneDrive) の取得・保存 |
+| | `FileDownloadResult` | 本文の画像・添付ファイルの取得結果 (`status` / `reason` の値) |
+| `storage` | `FileStorage` / `LocalFileStorage` | 本文の画像・添付ファイルの保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
+| | `StorageKeys` | 保存先のキー (保存先の中での相対パス) の組み立て |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
 

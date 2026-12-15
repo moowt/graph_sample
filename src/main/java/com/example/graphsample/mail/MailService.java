@@ -1,5 +1,7 @@
-package com.example.graphsample;
+package com.example.graphsample.mail;
 
+import com.example.graphsample.config.AppConfig;
+import com.example.graphsample.graph.GraphJsonClient;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
 import com.microsoft.graph.users.item.UserItemRequestBuilder;
 import com.microsoft.kiota.RequestInformation;

@@ -1,5 +1,6 @@
-package com.example.graphsample;
+package com.example.graphsample.teams;
 
+import com.example.graphsample.graph.GraphJsonClient;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.microsoft.graph.models.odataerrors.ODataError;
@@ -11,10 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import static com.example.graphsample.GraphJsonClient.preferUnknownEnumMembers;
-import static com.example.graphsample.GraphJsonClient.skipIfForbiddenOrNotFound;
-import static com.example.graphsample.GraphJsonClient.stringOrNull;
-import static com.example.graphsample.GraphJsonClient.warnSkipped;
+import static com.example.graphsample.graph.GraphJsonClient.preferUnknownEnumMembers;
+import static com.example.graphsample.graph.GraphJsonClient.skipIfForbiddenOrNotFound;
+import static com.example.graphsample.graph.GraphJsonClient.stringOrNull;
+import static com.example.graphsample.graph.GraphJsonClient.warnSkipped;
 
 /**
  * Teams のチャットメッセージ取得処理。

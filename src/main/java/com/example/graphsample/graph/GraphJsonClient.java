@@ -1,4 +1,4 @@
-package com.example.graphsample;
+package com.example.graphsample.graph;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
