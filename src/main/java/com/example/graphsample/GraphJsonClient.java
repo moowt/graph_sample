@@ -148,14 +148,13 @@ public final class GraphJsonClient {
      * @throws ODataError Graph API がエラーを返した場合
      */
     public void forEachPage(RequestInformation first, Predicate<JsonObject> handler) {
-        RequestInformation request = first;
-        while (request != null) {
-            JsonObject page = sendForObject(request);
-            if (!handler.test(page)) {
-                return;
-            }
+        JsonObject page = sendForObject(first);
+        while (handler.test(page)) {
             String next = nextLink(page);
-            request = next == null ? null : withSameHeaders(getRequest(next), first);
+            if (next == null) {
+                return; // 最後のページ
+            }
+            page = sendForObject(nextPageRequest(next, first));
         }
     }
 
@@ -191,9 +190,10 @@ public final class GraphJsonClient {
         return value.getAsJsonArray();
     }
 
-    /** {@code source} のヘッダーを {@code request} にも付けて返す。 */
-    private static RequestInformation withSameHeaders(RequestInformation request, RequestInformation source) {
-        source.headers.forEach((name, values) -> values.forEach(value -> request.headers.add(name, value)));
+    /** 次のページのリクエスト ({@code nextLink} の GET に、1 ページ目のリクエストのヘッダーを付けたもの) を組み立てる。 */
+    private static RequestInformation nextPageRequest(String nextLink, RequestInformation first) {
+        RequestInformation request = getRequest(nextLink);
+        first.headers.forEach((name, values) -> values.forEach(value -> request.headers.add(name, value)));
         return request;
     }
 
