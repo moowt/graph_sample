@@ -77,15 +77,13 @@ public final class LocalFileStorage implements FileStorage {
         }
     }
 
-    /** {@code data} を {@code temp} に書き込む。読み込みの失敗と書き込みの失敗を、別の例外にする。 */
+    /**
+     * {@code data} を {@code temp} に書き込む。
+     * 読み込みの失敗は {@link #read} が {@link UncheckedIOException} にするため、ここで捕まえる {@link IOException} は
+     * 書き込み (ファイルを開く・書く・閉じる) の失敗だけになる。
+     */
     private static void copy(InputStream data, Path temp) {
-        OutputStream out;
-        try {
-            out = Files.newOutputStream(temp);
-        } catch (IOException e) {
-            throw new FileStorageException("ファイルに書き込めません: " + temp, e);
-        }
-        try (out) {
+        try (OutputStream out = Files.newOutputStream(temp)) {
             byte[] buffer = new byte[BUFFER_SIZE];
             int n;
             while ((n = read(data, buffer)) != -1) {
@@ -105,15 +103,27 @@ public final class LocalFileStorage implements FileStorage {
         }
     }
 
-    /** 一時ファイルの名前を変えて、保存先のファイルを置き換える。 */
+    /**
+     * 一時ファイルの名前を変えて、保存先のファイルを置き換える。
+     *
+     * <p>通常は不可分な移動 ({@code ATOMIC_MOVE}) で置き換える。保存先のファイルは「前回の内容」か「今回の内容」の
+     * どちらかで、置き換えの途中の状態 (ファイルが無い・書きかけ) になることがない。
+     *
+     * <p>ファイルシステムが不可分な移動に対応していない場合 ({@link AtomicMoveNotSupportedException}。
+     * 一部のネットワークドライブなど) は、通常の移動で置き換える。この場合は不可分ではない (OS によっては、既存のファイルを
+     * 消してから名前を変える) ため、その間に失敗すると、保存先のファイルが無い状態になりうる (書きかけのファイルが残ることはない)。
+     * 置き換えられなかった場合は {@link FileStorageException} を投げ、一時ファイルは呼び出し側 ({@link #save}) が消す。
+     */
     private static void replace(Path temp, Path file) {
         try {
             try {
                 Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
+                // 不可分な移動に対応していないファイルシステム: 通常の移動で置き換える (不可分ではない)
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
+            // 名前を変えられなかった (保存先のファイルが使用中・権限がないなど)。一時ファイルは save が消す
             throw new FileStorageException("ファイルを置き換えられません: " + file, e);
         }
     }
