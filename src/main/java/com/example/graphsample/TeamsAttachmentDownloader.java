@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 
 import static com.example.graphsample.GraphJsonClient.describe;
 import static com.example.graphsample.GraphJsonClient.stringOrNull;
+import static com.example.graphsample.GraphJsonClient.warnSkipped;
 
 /**
  * Teams のメッセージの添付ファイル (SharePoint / OneDrive にあるファイル) を取得し、{@link FileStorage} に保存する。
@@ -185,7 +186,7 @@ public final class TeamsAttachmentDownloader {
 
     private static void skip(JsonObject result, SkipReason reason, String detail) {
         FileDownloadResult.markSkipped(result, reason);
-        System.err.println("スキップ: 添付ファイル " + stringOrNull(result, "name")
-                + " (メッセージ " + stringOrNull(result, "messageId") + ") (" + reason.value() + ": " + detail + ")");
+        warnSkipped("添付ファイル " + stringOrNull(result, "name") + " (メッセージ " + stringOrNull(result, "messageId") + ")",
+                reason.value() + ": " + detail);
     }
 }

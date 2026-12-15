@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 import static com.example.graphsample.GraphJsonClient.describe;
 import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
 import static com.example.graphsample.GraphJsonClient.stringOrNull;
+import static com.example.graphsample.GraphJsonClient.warnSkipped;
 
 /**
  * Teams のメッセージの本文に貼った画像 (hostedContents) を取得し、{@link FileStorage} に保存する。
@@ -98,7 +99,7 @@ public final class TeamsImageDownloader {
                     }
                     SkipReason reason = SkipReason.of(e);
                     FileDownloadResult.markSkipped(result, reason);
-                    System.err.println("スキップ: メッセージ " + messageId + " の画像 (" + reason.value() + ": " + describe(e) + ")");
+                    warnSkipped("メッセージ " + messageId + " の画像", reason.value() + ": " + describe(e));
                 }
                 results.add(result);
             }

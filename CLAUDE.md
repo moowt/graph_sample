@@ -87,8 +87,8 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - 投稿の一覧 (`$top=50&$expand=replies`) は、スレッド内の投稿・返信の `createdDateTime` の最大値の新しい順に返る (公式ドキュメントの説明とは異なり、検証で確認)。この値が基準日時より前のスレッドが出たら取得をやめる。止める条件に `lastModifiedDateTime` を使わない (編集・リアクションで更新されるが並び順は変わらない)。
 - 出力 (`teams` キーの値) は、チーム → チャネル → メッセージの階層の配列 `[{"teamId", "channels": [{"channelId", "displayName", "membershipType", "messages": [...]}]}]`。チャネルの一覧は標準・プライベート・共有をすべて含み、読めないチャネルはスキップする。`messages` は Graph のメッセージをそのまま入れ、投稿・返信を平坦に並べる (投稿の `replies` は取り除く)。基準日時以降に作成され、削除されていないものだけを出す。編集・削除・リアクションの変化は拾わない。
 - すべての API に `Prefer: include-unknown-enum-members` を付ける (付けないとシステムメッセージが `unknownFutureValue` になる)。
-- ページングは `GraphJsonClient.listAll` / `forEachPage` (途中でやめる場合) で行う。次のページのリクエストは、`@odata.nextLink` を各リクエストビルダーの `withUrl(...)` に渡して組み立てる関数として渡す。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
-- 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける。Prefer ヘッダーの付与・JSON の値の取り出し・スキップするエラーの判定 (`isForbiddenOrNotFound`) は、Teams に限らない Graph 共通の処理として `GraphJsonClient` の static メソッドにまとめている。
+- ページングは `GraphJsonClient.listAll` / `forEachPage` (途中でやめる場合) で行う。1 ページ目のリクエストだけを渡せばよく、次のページは `@odata.nextLink` の URL を GET し、1 ページ目のヘッダー (`Prefer` など) を引き継ぐ。返信が 200 件を超える投稿は `replies@odata.nextLink` で続きを取る。
+- 403 / 404 (権限のないチャネル・存在しないチーム) はスキップして標準エラー出力に表示し、処理を続ける (`GraphJsonClient.skipIfForbiddenOrNotFound` で呼ぶと、スキップ時は表示して `Optional.empty()` を返す)。Prefer ヘッダーの付与・JSON の値の取り出し・スキップするエラーの判定 (`isForbiddenOrNotFound`)・スキップの表示 (`warnSkipped`。書式は `スキップ: {対象} ({理由})`) は、Teams に限らない Graph 共通の処理として `GraphJsonClient` の static メソッドにまとめている。
 
 **Teams のチャットメッセージ取得 (`TeamsChatService`)**
 
