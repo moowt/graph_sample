@@ -25,6 +25,10 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 
 ## アーキテクチャ
 
+パッケージ (`com.example.graphsample` の下): `config` (設定) / `graph` (Graph の接続・呼び出しの共通処理) / `mail` / `teams` (メッセージ取得) / `teams.files` (本文の画像・添付ファイル) / `storage` (保存先)。`App` だけ直下に置く。
+依存は `App` → `mail` / `teams` / `teams.files` → `graph` / `storage` / `config` の向きにする (下位のパッケージから `App` や上位を参照しない。`config` の `AppConfig` が `mail.MailSearchCriteria` を作るため、`config` と `mail` だけは相互に参照している)。
+クラス名には取得元を付ける (`TeamsChannelService` など。将来ほかの会話データの取得元を足しても区別できるように)。各パッケージの説明は `package-info.java` に書く。
+
 処理の流れ: `App` → `AppConfig.load` (設定読込・検証。メールでは `mail.*` の検索条件を `MailSearchCriteria` に変換) → `GraphClientFactory.create` → `source` に応じて `MailService`、または `TeamsChannelService` / `TeamsChatService` (Teams は指定したものだけ) で取得。
 
 設定は3つの直交する軸 (認証モード・接続先クラウド・取得対象) で決まり、いずれも `AppConfig` 内の enum で定義している。

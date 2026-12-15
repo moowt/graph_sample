@@ -1,4 +1,4 @@
-package com.example.graphsample;
+package com.example.graphsample.config;
 
 import java.nio.file.Path;
 import java.util.Locale;

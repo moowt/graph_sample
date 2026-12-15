@@ -1,11 +1,13 @@
-package com.example.graphsample;
+package com.example.graphsample.graph;
 
 import com.azure.core.credential.TokenCredential;
-import com.example.graphsample.AppConfig.Cloud;
-import com.example.graphsample.AppConfig.Credentials;
 import com.azure.identity.ClientCertificateCredentialBuilder;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DeviceCodeCredentialBuilder;
+import com.example.graphsample.config.AppConfig.Cloud;
+import com.example.graphsample.config.AppConfig.Credentials;
+import com.example.graphsample.config.AppConfig;
+import com.example.graphsample.config.CertificateFormat;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
 
 /** 認証モードに応じて GraphServiceClient を生成する。 */

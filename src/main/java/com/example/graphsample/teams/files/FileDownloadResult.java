@@ -1,4 +1,4 @@
-package com.example.graphsample;
+package com.example.graphsample.teams.files;
 
 import com.google.gson.JsonObject;
 import com.microsoft.graph.models.odataerrors.ODataError;

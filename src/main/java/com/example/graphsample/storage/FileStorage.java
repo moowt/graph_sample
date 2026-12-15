@@ -1,4 +1,4 @@
-package com.example.graphsample;
+package com.example.graphsample.storage;
 
 import java.io.InputStream;
 
