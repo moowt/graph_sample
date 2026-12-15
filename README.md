@@ -435,7 +435,7 @@ teams.chat.download-attachments=false       # チャットの添付ファイル
 
 - 本文の HTML の `<img src=".../hostedContents/{id}/$value">` の URL を Graph API で呼ぶ。画像はメッセージと一体で保存されているため、メッセージを読む権限で取得でき、追加の権限は不要 (チャットの画像を RSC の権限で取得できるかは未確認)。
 - キー (保存先の中での相対パス) は `channels/{チーム ID}/{チャネル ID}/{メッセージ ID}-{メッセージ内の連番}{拡張子}` と `chats/{チャット ID}/...` (拡張子は本文の `alt` の元のファイル名から付ける)。
-- 取得できない画像 (権限がない・見つからない) はスキップして標準エラー出力に表示する。
+- 取得できない画像はスキップし、結果に理由 (`reason`) を記録して標準エラー出力にも表示する。理由は `inaccessible` (403。権限がない) と `not-found` (404。見つからない)。
 
 **添付ファイル** (`attachments`)
 
@@ -467,8 +467,10 @@ teams.chat.download-attachments=false       # チャットの添付ファイル
 ```json
 "images": [
   { "messageId": "1796361547719", "src": "https://graph.microsoft.com/v1.0/teams/.../hostedContents/.../$value", "alt": "IMG_4438.jpeg",
-    "key": "channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg",
-    "location": "/path/to/teams-files/channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg" }
+    "status": "saved", "key": "channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg",
+    "location": "/path/to/teams-files/channels/e01f82c1-.../19_776e78c2..._thread.tacv2/1796361547719-1.jpeg" },
+  { "messageId": "1796400000001", "src": "https://graph.microsoft.com/v1.0/teams/.../hostedContents/.../$value", "alt": "image.png",
+    "status": "skipped", "reason": "not-found" }
 ],
 "attachments": [
   { "messageId": "1796359582278", "attachmentId": "1f8fafc6-...", "name": "資料.pdf", "contentUrl": "https://contoso.sharepoint.com/sites/.../資料.pdf",

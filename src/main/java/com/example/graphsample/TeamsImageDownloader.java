@@ -19,7 +19,7 @@ import static com.example.graphsample.GraphJsonClient.stringOrNull;
  * (チャットの画像を RSC の権限で取得できるかは未確認)。
  * ファイルとして添付したもの ({@code attachments}。SharePoint / OneDrive にある) は対象外。
  *
- * <p>取得できない画像 (権限がない・見つからない) はスキップし、標準エラー出力に表示する。
+ * <p>取得できない画像 (権限がない・見つからない) はスキップし、結果に理由を記録して、標準エラー出力にも表示する。
  */
 public final class TeamsImageDownloader {
 
@@ -47,21 +47,25 @@ public final class TeamsImageDownloader {
      * メッセージの本文に貼った画像を取得し、保存先に保存する。
      *
      * <p>キーは {@code {keyPrefix}/{メッセージ ID}-{メッセージ内の連番}{拡張子}} (拡張子は本文の {@code alt} の元のファイル名から付ける)。
-     * 結果は保存した画像の一覧で、各要素は次の形。
+     * 結果は画像ごとの一覧で、各要素は次の形。
      *
      * <pre>
      * {"messageId": "...", "src": "(Graph の URL)", "alt": "(元のファイル名)",
-     *  "key": "(保存先の中での相対パス)", "location": "(保存した場所)"}
+     *  "status": "saved" | "skipped",
+     *  "key": "(保存先の中での相対パス)", "location": "(保存した場所)",   (saved の場合)
+     *  "reason": "inaccessible" | "not-found"}                            (skipped の場合)
      * </pre>
+     *
+     * <p>理由: inaccessible は 403 (権限がない)、not-found は 404 (見つからない)。
      *
      * @param messages  Graph API が返したメッセージの配列
      * @param keyPrefix キーの先頭部分 (例: {@code channels/{チーム ID}/{チャネル ID}})
-     * @return 保存した画像の一覧
+     * @return 画像ごとの結果
      * @throws ODataError 権限不足 (403) と見つからない (404) 以外のエラーを Graph API が返した場合
      * @throws java.io.UncheckedIOException 保存に失敗した場合
      */
     public JsonArray download(JsonArray messages, String keyPrefix) {
-        JsonArray saved = new JsonArray();
+        JsonArray results = new JsonArray();
         for (JsonElement element : messages) {
             JsonObject message = element.getAsJsonObject();
             String messageId = message.get("id").getAsString();
@@ -79,27 +83,29 @@ public final class TeamsImageDownloader {
                 }
                 index++;
                 String alt = attribute(ALT, tag.group());
+                JsonObject result = new JsonObject();
+                result.addProperty("messageId", messageId);
+                result.addProperty("src", src);
+                result.addProperty("alt", alt);
                 String key = StorageKeys.join(keyPrefix, StorageKeys.safeName(messageId) + "-" + index + extension(alt));
-                String location;
                 try {
-                    location = graph.download(GraphJsonClient.getRequest(src), data -> storage.save(key, data));
+                    String location = graph.download(GraphJsonClient.getRequest(src), data -> storage.save(key, data));
+                    result.addProperty("status", "saved");
+                    result.addProperty("key", key);
+                    result.addProperty("location", location);
                 } catch (ODataError e) {
                     if (!isForbiddenOrNotFound(e)) {
                         throw e;
                     }
-                    System.err.println("スキップ: メッセージ " + messageId + " の画像 (" + describe(e) + ")");
-                    continue;
+                    String reason = e.getResponseStatusCode() == 403 ? "inaccessible" : "not-found";
+                    result.addProperty("status", "skipped");
+                    result.addProperty("reason", reason);
+                    System.err.println("スキップ: メッセージ " + messageId + " の画像 (" + reason + ": " + describe(e) + ")");
                 }
-                JsonObject entry = new JsonObject();
-                entry.addProperty("messageId", messageId);
-                entry.addProperty("src", src);
-                entry.addProperty("alt", alt);
-                entry.addProperty("key", key);
-                entry.addProperty("location", location);
-                saved.add(entry);
+                results.add(result);
             }
         }
-        return saved;
+        return results;
     }
 
     /** img タグから属性の値を取り出す (HTML の &amp;amp; は & に戻す)。無ければ null。 */

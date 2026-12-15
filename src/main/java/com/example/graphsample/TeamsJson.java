@@ -48,7 +48,7 @@ public final class TeamsJson {
 
     /** チャネル・チャットのメッセージの配列。 */
     public static final String MESSAGES = "messages";
-    /** 保存した本文の画像の一覧。 */
+    /** 本文の画像ごとの保存結果。 */
     public static final String IMAGES = "images";
     /** 添付ファイルごとの保存結果。 */
     public static final String ATTACHMENTS = "attachments";

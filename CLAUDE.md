@@ -67,7 +67,7 @@ mvn -q compile exec:java -Dexec.args="--config other.properties"   # 別の設�
 - 取得対象を追加する場合、`AppConfig.load` と `App.main` の `switch` 式 (default なし) を両方更新する。
 - Teams の出力は `{"source": "teams", "since", "teams": [...], "chats": [...]}`。指定しなかった方のキーは出さない。出力のキーは `TeamsJson` の定数を使う (組み立てる側と読む側で文字列を直書きしない)。
 - 本文の画像・添付ファイルは、チャネル・チャットそれぞれの設定 (`AppConfig.FileDownloads`) が true のものだけを `App.fetchTeams` が取得直後に保存し、各チャネル・チャットに `images` / `attachments` を追加する (メッセージ自体は加工しない)。保存先は `FileStorage` (キー = 保存先の中での相対パス。データは `InputStream` で受け取る) で抽象化しており、現在の実装はローカルの `LocalFileStorage` だけ (将来オブジェクトストレージの実装を足す想定)。ダウンロードは `GraphJsonClient.download(request, handler)` でストリームのまま保存先に渡す (メモリに全部読まない)。キーの組み立て (`/` でつなぐ・ID やファイル名を使える文字にする) は `StorageKeys` にまとめている。
-  - `TeamsImageDownloader`: 本文の `<img src=".../hostedContents/{id}/$value">` を取得。キーは `channels/{チーム}/{チャネル}/{メッセージ ID}-{連番}{拡張子}` / `chats/{チャット}/...`。403 / 404 はスキップ。
+  - `TeamsImageDownloader`: 本文の `<img src=".../hostedContents/{id}/$value">` を取得。キーは `channels/{チーム}/{チャネル}/{メッセージ ID}-{連番}{拡張子}` / `chats/{チャット}/...`。403 は `inaccessible`、404 は `not-found` としてスキップし、結果に記録する (`status` / `reason` は添付ファイルと共通)。
   - `TeamsAttachmentDownloader`: `contentType` が `reference` の添付について、`contentUrl` → 共有 ID → `GET /shares/{id}/driveItem` → `GET /drives/{driveId}/items/{itemId}/content`。キーは `attachments/{driveId}/{itemId}/{ファイル名}` で、1 インスタンス内で同じファイルは再取得しない。100 MB 超 (`MAX_SIZE`) はスキップ。SharePoint 以外のホストは呼ばずに `unsupported`、403 は `inaccessible` (共有 ID で解決できないと、権限なしもファイルなしも 403)、404 は `not-found`、400 は `unsupported`。`Files.Read.All` が必要。
   - ファイル名の日本語はそのまま使うため、`sun.jnu.encoding` が UTF-8 でない環境 (`LANG` 未設定の Linux など) では `LocalFileStorage` がパスを作れない (`IllegalStateException` で案内する)。
 
