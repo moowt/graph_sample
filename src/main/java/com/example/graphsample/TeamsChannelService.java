@@ -5,19 +5,17 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.microsoft.graph.models.odataerrors.ODataError;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
-import com.microsoft.graph.teams.item.channels.ChannelsRequestBuilder;
-import com.microsoft.graph.teams.item.channels.item.messages.MessagesRequestBuilder;
-import com.microsoft.graph.teams.item.channels.item.messages.item.replies.RepliesRequestBuilder;
 import com.microsoft.kiota.RequestInformation;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
+import java.util.Optional;
 
-import static com.example.graphsample.GraphJsonClient.describe;
-import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
+import static com.example.graphsample.GraphJsonClient.getRequest;
 import static com.example.graphsample.GraphJsonClient.preferUnknownEnumMembers;
+import static com.example.graphsample.GraphJsonClient.skipIfForbiddenOrNotFound;
 import static com.example.graphsample.GraphJsonClient.stringOrNull;
+import static com.example.graphsample.GraphJsonClient.values;
 
 /**
  * Teams のチャネルメッセージ取得処理。
@@ -72,33 +70,24 @@ public final class TeamsChannelService {
     public JsonArray fetchMessages(List<String> teamIds, Instant since) {
         JsonArray teamsOut = new JsonArray();
         for (String teamId : teamIds) {
-            List<JsonObject> channels;
-            try {
-                channels = listChannels(teamId);
-            } catch (ODataError e) {
-                if (!isForbiddenOrNotFound(e)) {
-                    throw e;
-                }
-                warnSkipped("チーム " + teamId, describe(e));
+            Optional<List<JsonObject>> channels = skipIfForbiddenOrNotFound("チーム " + teamId, () -> listChannels(teamId));
+            if (channels.isEmpty()) {
                 continue;
             }
             JsonArray channelsOut = new JsonArray();
-            for (JsonObject channel : channels) {
+            for (JsonObject channel : channels.get()) {
                 String channelId = channel.get("id").getAsString();
                 String displayName = stringOrNull(channel, "displayName");
-                try {
-                    JsonObject out = new JsonObject();
-                    out.addProperty(TeamsJson.CHANNEL_ID, channelId);
-                    out.addProperty(TeamsJson.DISPLAY_NAME, displayName);
-                    out.addProperty(TeamsJson.MEMBERSHIP_TYPE, stringOrNull(channel, "membershipType"));
-                    out.add(TeamsJson.MESSAGES, fetchChannelMessages(teamId, channelId, since));
-                    channelsOut.add(out);
-                } catch (ODataError e) {
-                    if (!isForbiddenOrNotFound(e)) {
-                        throw e;
-                    }
-                    warnSkipped("チャネル " + displayName + " (" + channelId + ")", describe(e));
-                }
+                skipIfForbiddenOrNotFound("チャネル " + displayName + " (" + channelId + ")",
+                        () -> fetchChannelMessages(teamId, channelId, since))
+                        .ifPresent(messages -> {
+                            JsonObject out = new JsonObject();
+                            out.addProperty(TeamsJson.CHANNEL_ID, channelId);
+                            out.addProperty(TeamsJson.DISPLAY_NAME, displayName);
+                            out.addProperty(TeamsJson.MEMBERSHIP_TYPE, stringOrNull(channel, "membershipType"));
+                            out.add(TeamsJson.MESSAGES, messages);
+                            channelsOut.add(out);
+                        });
             }
             JsonObject team = new JsonObject();
             team.addProperty(TeamsJson.TEAM_ID, teamId);
@@ -110,13 +99,11 @@ public final class TeamsChannelService {
 
     /** チームのチャネルの一覧を取得する (GET /teams/{team-id}/channels)。 */
     private List<JsonObject> listChannels(String teamId) {
-        ChannelsRequestBuilder channels = client.teams().byTeamId(teamId).channels();
-        RequestInformation request = channels.toGetRequestInformation(req -> {
+        RequestInformation request = client.teams().byTeamId(teamId).channels().toGetRequestInformation(req -> {
             req.queryParameters.select = CHANNEL_SELECT;
             preferUnknownEnumMembers(req.headers);
         });
-        return graph.listAll(request,
-                next -> channels.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)));
+        return graph.listAll(request);
     }
 
     /**
@@ -124,38 +111,36 @@ public final class TeamsChannelService {
      * (GET /teams/{team-id}/channels/{channel-id}/messages?$top=50&amp;$expand=replies)。
      */
     private JsonArray fetchChannelMessages(String teamId, String channelId, Instant since) {
-        MessagesRequestBuilder messages = client.teams().byTeamId(teamId).channels().byChannelId(channelId).messages();
-        RequestInformation request = messages.toGetRequestInformation(req -> {
-            req.queryParameters.top = PAGE_SIZE;
-            req.queryParameters.expand = new String[]{"replies"};
-            preferUnknownEnumMembers(req.headers);
-        });
-        JsonArray out = new JsonArray();
-        graph.forEachPage(request,
-                next -> messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)),
-                page -> {
-                    for (JsonElement element : page.getAsJsonArray("value")) {
-                        JsonObject root = element.getAsJsonObject();
-                        List<JsonObject> replies = expandedReplies(root);
-                        // スレッドの並び順の基準 (投稿・返信の作成日時の最大値) が基準日時より前なら、以降のスレッドもすべて古い
-                        if (latestCreated(root, replies).isBefore(since)) {
-                            return false;
-                        }
-                        String repliesNext = stringOrNull(root, "replies@odata.nextLink");
-                        if (repliesNext != null) {
-                            replies.addAll(fetchRemainingReplies(messages, root.get("id").getAsString(), repliesNext));
-                        }
-                        if (isTarget(root, since)) {
-                            out.add(withoutReplies(root));
-                        }
-                        for (JsonObject reply : replies) {
-                            if (isTarget(reply, since)) {
-                                out.add(reply);
-                            }
-                        }
-                    }
-                    return true;
+        RequestInformation request = client.teams().byTeamId(teamId).channels().byChannelId(channelId).messages()
+                .toGetRequestInformation(req -> {
+                    req.queryParameters.top = PAGE_SIZE;
+                    req.queryParameters.expand = new String[]{"replies"};
+                    preferUnknownEnumMembers(req.headers);
                 });
+        JsonArray out = new JsonArray();
+        graph.forEachPage(request, page -> {
+            for (JsonElement element : values(page)) {
+                JsonObject root = element.getAsJsonObject();
+                List<JsonObject> replies = expandedReplies(root);
+                // スレッドの並び順の基準 (投稿・返信の作成日時の最大値) が基準日時より前なら、以降のスレッドもすべて古い
+                if (latestCreated(root, replies).isBefore(since)) {
+                    return false;
+                }
+                String repliesNext = stringOrNull(root, "replies@odata.nextLink");
+                if (repliesNext != null) {
+                    replies.addAll(fetchRemainingReplies(repliesNext));
+                }
+                if (isTarget(root, since)) {
+                    out.add(withoutReplies(root));
+                }
+                for (JsonObject reply : replies) {
+                    if (isTarget(reply, since)) {
+                        out.add(reply);
+                    }
+                }
+            }
+            return true;
+        });
         return out;
     }
 
@@ -170,11 +155,10 @@ public final class TeamsChannelService {
     }
 
     /** 返信が 200 件を超える投稿について、残りの返信を replies@odata.nextLink からたどる。 */
-    private List<JsonObject> fetchRemainingReplies(MessagesRequestBuilder messages, String rootId, String nextLink) {
-        RepliesRequestBuilder replies = messages.byChatMessageId(rootId).replies();
-        Function<String, RequestInformation> page =
-                url -> replies.withUrl(url).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers));
-        return graph.listAll(page.apply(nextLink), page);
+    private List<JsonObject> fetchRemainingReplies(String nextLink) {
+        RequestInformation request = getRequest(nextLink);
+        preferUnknownEnumMembers(request.headers);
+        return graph.listAll(request);
     }
 
     /** スレッド内で最後に投稿・返信が作成された日時。 */
@@ -205,10 +189,5 @@ public final class TeamsChannelService {
 
     private static Instant createdDateTime(JsonObject message) {
         return Instant.parse(message.get("createdDateTime").getAsString());
-    }
-
-    /** スキップした対象と理由を標準エラー出力に表示する。 */
-    private static void warnSkipped(String target, String reason) {
-        System.err.println("スキップ: " + target + " (" + reason + ")");
     }
 }

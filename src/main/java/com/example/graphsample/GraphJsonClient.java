@@ -1,5 +1,6 @@
 package com.example.graphsample;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -18,8 +19,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.function.Function;
+import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Graph API を呼び、応答 JSON をそのまま返す共通処理。
@@ -58,15 +60,11 @@ public final class GraphJsonClient {
      * リクエストを送り、応答 JSON をそのまま返す。
      *
      * @param request SDK のリクエストビルダーで組み立てたリクエスト
-     * @return 応答 JSON (整形前)
+     * @return 応答 JSON (整形前)。応答の本文が無い場合は空文字
      * @throws ODataError Graph API がエラーを返した場合
      */
     public String send(RequestInformation request) {
-        try (InputStream body = requestAdapter.sendPrimitive(request, ERROR_MAPPING, InputStream.class)) {
-            return new String(body.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return download(request, body -> new String(body.readAllBytes(), StandardCharsets.UTF_8));
     }
 
     /**
@@ -90,6 +88,8 @@ public final class GraphJsonClient {
     /**
      * リクエストを送り、応答の本体をストリームのまま {@code handler} に渡す (ファイル全体をメモリに読み込まない)。
      * リダイレクト (302) は SDK が自動でたどる。
+     *
+     * 応答の本文が無い場合 (204 など) は、空のストリームを渡す。
      *
      * @param <T>     処理の結果の型
      * @param request リクエスト (リクエストビルダーで組み立てたもの、または {@link #getRequest(String)})
@@ -126,22 +126,28 @@ public final class GraphJsonClient {
      * @param request SDK のリクエストビルダーで組み立てたリクエスト
      * @return 応答 JSON
      * @throws ODataError Graph API がエラーを返した場合
+     * @throws IllegalStateException 応答が JSON オブジェクトでない場合 (本文が空など)
      */
     public JsonObject sendForObject(RequestInformation request) {
-        return JsonParser.parseString(send(request)).getAsJsonObject();
+        JsonElement body = JsonParser.parseString(send(request));
+        if (!body.isJsonObject()) {
+            throw new IllegalStateException("Graph API の応答が JSON オブジェクトではありません (本文が空など)。");
+        }
+        return body.getAsJsonObject();
     }
 
     /**
      * 一覧 API のページを {@code @odata.nextLink} で順にたどり、各ページの応答を {@code handler} に渡す。
      * {@code handler} が false を返すと、そこで取得をやめる。
      *
-     * @param first    1 ページ目のリクエスト
-     * @param nextPage 次のページの URL からリクエストを組み立てる関数 (リクエストビルダーの {@code withUrl(...)} を使う)
-     * @param handler  ページの応答を受け取る処理。続けるなら true、やめるなら false を返す
+     * <p>次のページは {@code @odata.nextLink} の URL (クエリは Graph が引き継いでいる) を GET し、
+     * 1 ページ目のリクエストのヘッダー ({@code Prefer} など) をそのまま付ける。
+     *
+     * @param first   1 ページ目のリクエスト
+     * @param handler ページの応答を受け取る処理。続けるなら true、やめるなら false を返す
      * @throws ODataError Graph API がエラーを返した場合
      */
-    public void forEachPage(RequestInformation first, Function<String, RequestInformation> nextPage,
-                            Predicate<JsonObject> handler) {
+    public void forEachPage(RequestInformation first, Predicate<JsonObject> handler) {
         RequestInformation request = first;
         while (request != null) {
             JsonObject page = sendForObject(request);
@@ -149,25 +155,46 @@ public final class GraphJsonClient {
                 return;
             }
             String next = nextLink(page);
-            request = next == null ? null : nextPage.apply(next);
+            request = next == null ? null : withSameHeaders(getRequest(next), first);
         }
     }
 
     /**
      * 一覧 API の全ページをたどり、{@code value} 配列の要素をすべて返す。
+     * 次のページの扱いは {@link #forEachPage} と同じ。
      *
-     * @param first    1 ページ目のリクエスト
-     * @param nextPage 次のページの URL からリクエストを組み立てる関数 (リクエストビルダーの {@code withUrl(...)} を使う)
+     * @param first 1 ページ目のリクエスト
      * @return 全ページの {@code value} の要素
      * @throws ODataError Graph API がエラーを返した場合
      */
-    public List<JsonObject> listAll(RequestInformation first, Function<String, RequestInformation> nextPage) {
+    public List<JsonObject> listAll(RequestInformation first) {
         List<JsonObject> result = new ArrayList<>();
-        forEachPage(first, nextPage, page -> {
-            page.getAsJsonArray("value").forEach(e -> result.add(e.getAsJsonObject()));
+        forEachPage(first, page -> {
+            values(page).forEach(e -> result.add(e.getAsJsonObject()));
             return true;
         });
         return result;
+    }
+
+    /**
+     * 一覧 API の応答から、{@code value} 配列を取り出す。
+     *
+     * @param page 一覧 API の応答
+     * @return {@code value} 配列
+     * @throws IllegalStateException {@code value} 配列が無い場合 (一覧 API の応答ではない)
+     */
+    public static JsonArray values(JsonObject page) {
+        JsonElement value = page.get("value");
+        if (value == null || !value.isJsonArray()) {
+            throw new IllegalStateException("一覧 API の応答に value 配列がありません。");
+        }
+        return value.getAsJsonArray();
+    }
+
+    /** {@code source} のヘッダーを {@code request} にも付けて返す。 */
+    private static RequestInformation withSameHeaders(RequestInformation request, RequestInformation source) {
+        source.headers.forEach((name, values) -> values.forEach(value -> request.headers.add(name, value)));
+        return request;
     }
 
     /**
@@ -200,6 +227,38 @@ public final class GraphJsonClient {
      */
     public static boolean isForbiddenOrNotFound(ODataError e) {
         return e.getResponseStatusCode() == 403 || e.getResponseStatusCode() == 404;
+    }
+
+    /**
+     * Graph API を呼ぶ処理を実行し、権限がない (403)・見つからない (404) 場合は、スキップしたことを表示して空を返す。
+     * 一部の対象 (チーム・チャネル・チャットなど) を読めなくても、処理を続けるために使う。
+     *
+     * @param <T>    処理の結果の型
+     * @param target スキップした場合に表示する対象 (例: {@code チャネル 一般 (19:...)})
+     * @param call   Graph API を呼ぶ処理
+     * @return 処理の結果。403 / 404 でスキップした場合は空
+     * @throws ODataError 403 / 404 以外のエラーを Graph API が返した場合
+     */
+    public static <T> Optional<T> skipIfForbiddenOrNotFound(String target, Supplier<T> call) {
+        try {
+            return Optional.of(call.get());
+        } catch (ODataError e) {
+            if (!isForbiddenOrNotFound(e)) {
+                throw e;
+            }
+            warnSkipped(target, describe(e));
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * スキップした対象と理由を標準エラー出力に表示する ({@code スキップ: {対象} ({理由})})。
+     *
+     * @param target 対象 (例: {@code チャネル 一般 (19:...)})
+     * @param reason 理由 (例: {@code HTTP 403 Forbidden})
+     */
+    public static void warnSkipped(String target, String reason) {
+        System.err.println("スキップ: " + target + " (" + reason + ")");
     }
 
     /**

@@ -2,10 +2,8 @@ package com.example.graphsample;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.microsoft.graph.chats.item.messages.MessagesRequestBuilder;
 import com.microsoft.graph.models.odataerrors.ODataError;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
-import com.microsoft.graph.users.item.chats.ChatsRequestBuilder;
 import com.microsoft.kiota.RequestInformation;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -13,10 +11,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import static com.example.graphsample.GraphJsonClient.describe;
-import static com.example.graphsample.GraphJsonClient.isForbiddenOrNotFound;
 import static com.example.graphsample.GraphJsonClient.preferUnknownEnumMembers;
+import static com.example.graphsample.GraphJsonClient.skipIfForbiddenOrNotFound;
 import static com.example.graphsample.GraphJsonClient.stringOrNull;
+import static com.example.graphsample.GraphJsonClient.warnSkipped;
 
 /**
  * Teams のチャットメッセージ取得処理。
@@ -74,16 +72,8 @@ public final class TeamsChatService {
     public JsonArray fetchMessages(List<String> userIds, Instant since) {
         Map<String, JsonObject> chats = new LinkedHashMap<>();
         for (String userId : userIds) {
-            try {
-                for (JsonObject chat : listChats(userId)) {
-                    chats.putIfAbsent(chat.get("id").getAsString(), chat);
-                }
-            } catch (ODataError e) {
-                if (!isForbiddenOrNotFound(e)) {
-                    throw e;
-                }
-                warnSkipped("ユーザー " + userId, describe(e));
-            }
+            skipIfForbiddenOrNotFound("ユーザー " + userId, () -> listChats(userId))
+                    .ifPresent(list -> list.forEach(chat -> chats.putIfAbsent(chat.get("id").getAsString(), chat)));
         }
 
         JsonArray chatsOut = new JsonArray();
@@ -94,32 +84,26 @@ public final class TeamsChatService {
                 warnSkipped("チャット " + chatId, "他テナントのチャット");
                 continue;
             }
-            try {
-                JsonObject out = new JsonObject();
-                out.addProperty(TeamsJson.CHAT_ID, chatId);
-                out.addProperty(TeamsJson.CHAT_TYPE, stringOrNull(chat, "chatType"));
-                out.addProperty(TeamsJson.TOPIC, stringOrNull(chat, "topic"));
-                out.add(TeamsJson.MESSAGES, fetchChatMessages(chatId, since));
-                chatsOut.add(out);
-            } catch (ODataError e) {
-                if (!isForbiddenOrNotFound(e)) {
-                    throw e;
-                }
-                warnSkipped("チャット " + chatId, describe(e));
-            }
+            skipIfForbiddenOrNotFound("チャット " + chatId, () -> fetchChatMessages(chatId, since))
+                    .ifPresent(messages -> {
+                        JsonObject out = new JsonObject();
+                        out.addProperty(TeamsJson.CHAT_ID, chatId);
+                        out.addProperty(TeamsJson.CHAT_TYPE, stringOrNull(chat, "chatType"));
+                        out.addProperty(TeamsJson.TOPIC, stringOrNull(chat, "topic"));
+                        out.add(TeamsJson.MESSAGES, messages);
+                        chatsOut.add(out);
+                    });
         }
         return chatsOut;
     }
 
     /** ユーザーが参加しているチャットの一覧を取得する (GET /users/{user-id}/chats)。 */
     private List<JsonObject> listChats(String userId) {
-        ChatsRequestBuilder chats = client.users().byUserId(userId).chats();
-        RequestInformation request = chats.toGetRequestInformation(req -> {
+        RequestInformation request = client.users().byUserId(userId).chats().toGetRequestInformation(req -> {
             req.queryParameters.top = PAGE_SIZE;
             preferUnknownEnumMembers(req.headers);
         });
-        return graph.listAll(request,
-                next -> chats.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)));
+        return graph.listAll(request);
     }
 
     /**
@@ -128,22 +112,14 @@ public final class TeamsChatService {
      * $filter と $orderby には同じプロパティを指定する (異なると $filter が無視される)。
      */
     private JsonArray fetchChatMessages(String chatId, Instant since) {
-        MessagesRequestBuilder messages = client.chats().byChatId(chatId).messages();
-        RequestInformation request = messages.toGetRequestInformation(req -> {
+        RequestInformation request = client.chats().byChatId(chatId).messages().toGetRequestInformation(req -> {
             req.queryParameters.top = PAGE_SIZE;
             req.queryParameters.orderby = new String[]{"lastModifiedDateTime desc"};
             req.queryParameters.filter = "lastModifiedDateTime gt " + since;
             preferUnknownEnumMembers(req.headers);
         });
         JsonArray out = new JsonArray();
-        graph.listAll(request,
-                next -> messages.withUrl(next).toGetRequestInformation(req -> preferUnknownEnumMembers(req.headers)))
-                .forEach(out::add);
+        graph.listAll(request).forEach(out::add);
         return out;
-    }
-
-    /** スキップした対象と理由を標準エラー出力に表示する。 */
-    private static void warnSkipped(String target, String reason) {
-        System.err.println("スキップ: " + target + " (" + reason + ")");
     }
 }
