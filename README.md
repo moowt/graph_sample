@@ -26,6 +26,7 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | `TeamsAttachmentDownloader.java` | Teams のメッセージの添付ファイル (SharePoint / OneDrive) の取得・保存 |
 | `FileStorage.java` / `LocalFileStorage.java` | 本文の画像・添付ファイルの保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
 | `StorageKeys.java` | 保存先のキー (保存先の中での相対パス) の組み立て |
+| `FileDownloadResult.java` | 本文の画像・添付ファイルの取得結果 (`status` / `reason` の値) |
 | `TeamsJson.java` | Teams の取得結果 (出力 JSON) のキー |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
