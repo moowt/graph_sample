@@ -3,18 +3,13 @@ package com.example.graphsample.teams.files;
 import com.example.graphsample.graph.GraphJsonClient;
 import com.example.graphsample.storage.FileStorage;
 import com.example.graphsample.storage.StorageKeys;
-import com.example.graphsample.teams.files.FileDownloadResult.SkipReason;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.microsoft.graph.models.odataerrors.ODataError;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static com.example.graphsample.graph.GraphJsonClient.describe;
-import static com.example.graphsample.graph.GraphJsonClient.isForbiddenOrNotFound;
 import static com.example.graphsample.graph.GraphJsonClient.stringOrNull;
-import static com.example.graphsample.graph.GraphJsonClient.warnSkipped;
 
 /**
  * Teams のメッセージの本文に貼った画像 (hostedContents) を取得し、{@link FileStorage} に保存する。
@@ -24,7 +19,8 @@ import static com.example.graphsample.graph.GraphJsonClient.warnSkipped;
  * (チャットの画像を RSC の権限で取得できるかは未確認)。
  * ファイルとして添付したもの ({@code attachments}。SharePoint / OneDrive にある) は対象外。
  *
- * <p>取得できない画像 (権限がない・見つからない) はスキップし、結果に理由を記録して、標準エラー出力にも表示する。
+ * <p>取得できない画像 (権限がない・見つからない) はスキップ、一時的なエラーで取得できない画像は失敗として、
+ * 結果に記録して標準エラー出力にも表示し、ほかの画像の取得を続ける (扱いは {@link FileDownloadResult#attempt})。
  */
 public final class TeamsImageDownloader {
 
@@ -56,18 +52,19 @@ public final class TeamsImageDownloader {
      *
      * <pre>
      * {"messageId": "...", "src": "(Graph の URL)", "alt": "(元のファイル名)",
-     *  "status": "saved" | "skipped",
+     *  "status": "saved" | "skipped" | "failed",
      *  "key": "(保存先の中での相対パス)", "location": "(保存した場所)",   (saved の場合)
-     *  "reason": "inaccessible" | "not-found"}                            (skipped の場合)
+     *  "reason": "inaccessible" | "not-found" | "unsupported",            (skipped の場合)
+     *  "error": "(失敗の内容)"}                                           (failed の場合)
      * </pre>
      *
-     * <p>理由 ({@link FileDownloadResult.SkipReason}): inaccessible は 403 (権限がない)、not-found は 404 (見つからない)。
+     * <p>理由 ({@link FileDownloadResult.SkipReason}): inaccessible は 403 (権限がない)、not-found は 404 (見つからない)、
+     * unsupported は 400。
      *
      * @param messages  Graph API が返したメッセージの配列
      * @param keyPrefix キーの先頭部分 (例: {@code channels/{チーム ID}/{チャネル ID}})
      * @return 画像ごとの結果
-     * @throws ODataError 権限不足 (403) と見つからない (404) 以外のエラーを Graph API が返した場合
-     * @throws java.io.UncheckedIOException 保存に失敗した場合
+     * @throws com.example.graphsample.storage.FileStorageException 保存先への書き込みに失敗した場合
      */
     public JsonArray download(JsonArray messages, String keyPrefix) {
         JsonArray results = new JsonArray();
@@ -93,17 +90,9 @@ public final class TeamsImageDownloader {
                 result.addProperty("src", src);
                 result.addProperty("alt", alt);
                 String key = StorageKeys.join(keyPrefix, StorageKeys.safeName(messageId) + "-" + index + extension(alt));
-                try {
-                    String location = graph.download(GraphJsonClient.getRequest(src), data -> storage.save(key, data));
-                    FileDownloadResult.markSaved(result, key, location);
-                } catch (ODataError e) {
-                    if (!isForbiddenOrNotFound(e)) {
-                        throw e;
-                    }
-                    SkipReason reason = SkipReason.of(e);
-                    FileDownloadResult.markSkipped(result, reason);
-                    warnSkipped("メッセージ " + messageId + " の画像", reason.value() + ": " + describe(e));
-                }
+                FileDownloadResult.attempt(result, "メッセージ " + messageId + " の画像",
+                                () -> graph.download(GraphJsonClient.getRequest(src), data -> storage.save(key, data)))
+                        .ifPresent(location -> FileDownloadResult.markSaved(result, key, location));
                 results.add(result);
             }
         }

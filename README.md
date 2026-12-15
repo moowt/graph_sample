@@ -28,8 +28,9 @@ Microsoft の用語 (Entra ID、アプリの登録、エンタープライズ �
 | | `TeamsJson` | Teams の取得結果 (出力 JSON) のキー |
 | `teams.files` | `TeamsImageDownloader` | Teams のメッセージの本文に貼った画像の取得・保存 |
 | | `TeamsAttachmentDownloader` | Teams のメッセージの添付ファイル (SharePoint / OneDrive) の取得・保存 |
-| | `FileDownloadResult` | 本文の画像・添付ファイルの取得結果 (`status` / `reason` の値) |
+| | `FileDownloadResult` | 本文の画像・添付ファイルの取得結果 (`status` / `reason` の値) と、取得できなかった場合の扱い (スキップ / 失敗) |
 | `storage` | `FileStorage` / `LocalFileStorage` | 本文の画像・添付ファイルの保存先 (インターフェースと、ローカルのフォルダーに保存する実装) |
+| | `FileStorageException` | 保存先への書き込みの失敗 |
 | | `StorageKeys` | 保存先のキー (保存先の中での相対パス) の組み立て |
 
 使用ライブラリ: [Microsoft Graph Java SDK](https://github.com/microsoftgraph/msgraph-sdk-java) v6、Azure Identity
@@ -439,7 +440,7 @@ teams.chat.download-attachments=false       # チャットの添付ファイル
 
 - 本文の HTML の `<img src=".../hostedContents/{id}/$value">` の URL を Graph API で呼ぶ。画像はメッセージと一体で保存されているため、メッセージを読む権限で取得でき、追加の権限は不要 (チャットの画像を RSC の権限で取得できるかは未確認)。
 - キー (保存先の中での相対パス) は `channels/{チーム ID}/{チャネル ID}/{メッセージ ID}-{メッセージ内の連番}{拡張子}` と `chats/{チャット ID}/...` (拡張子は本文の `alt` の元のファイル名から付ける)。
-- 取得できない画像はスキップし、結果に理由 (`reason`) を記録して標準エラー出力にも表示する。理由は `inaccessible` (403。権限がない) と `not-found` (404。見つからない)。
+- 取得できない画像はスキップし、結果に理由 (`reason`) を記録して標準エラー出力にも表示する。理由は `inaccessible` (403。権限がない)、`not-found` (404。見つからない)、`unsupported` (400)。
 
 **添付ファイル** (`attachments`)
 
@@ -455,7 +456,7 @@ teams.chat.download-attachments=false       # チャットの添付ファイル
 | `too-large` | 100 MB を超える |
 | `inaccessible` | 403。権限がない、またはファイルが無い (共有 ID で解決できない場合、Graph は両者を区別せず 403 を返す) |
 | `not-found` | 404 |
-| `unsupported` | SharePoint / OneDrive 以外へのリンク (チームに追加した Box などのクラウド ストレージ サービスのファイル) |
+| `unsupported` | SharePoint / OneDrive 以外へのリンク (チームに追加した Box などのクラウド ストレージ サービスのファイル)、ファイル以外 (フォルダーなど) へのリンク、400 |
 
 - `unsupported` のリンクについて: チームのファイルの保存先は SharePoint のまま変わらない。Teams 管理センターの [Teams 設定] > [ファイル] で許可されていると、Box・Dropbox・Google ドライブ・Citrix ファイル・Egnyte を、チーム内のクラウド ストレージ サービスとして追加でき、そこにあるファイルもメッセージで共有できる。このファイルは各サービス側にあり、Graph API では取得できない。
 
@@ -464,6 +465,17 @@ teams.chat.download-attachments=false       # チャットの添付ファイル
 
 **共通**
 
+- 結果の `status` は次の 3 つ。
+
+| `status` | 意味 | 追加の項目 |
+|---|---|---|
+| `saved` | 保存した | `key` / `location` |
+| `skipped` | 何度実行しても取得できない (権限がない・見つからない・対象外のリンクなど) | `reason` |
+| `failed` | 一時的なエラー (サーバー側のエラー (500 など)・通信エラー) で取得できなかった。再実行すれば取得できる可能性がある | `error` (例: `HTTP 500 generalException`) |
+
+- スキップ・失敗したものは記録して標準エラー出力にも表示し (`スキップ: ...` / `失敗: ...`)、ほかのファイルの取得を続ける。メッセージの取得 (チャネル・チャット) のエラーは、今までどおり処理全体を止める (取り漏れを黙って出さないため)。
+- 保存先への書き込みに失敗した場合 (ディスクの空き不足など) は、どのファイルでも同じように失敗するため、処理全体を止める。
+- 保存は、すべて成功するか、何も残さない。ローカルでは同じフォルダーの一時ファイル (`.tmp-*.part`) に書き、最後まで書けてから名前を変えて置き換える。途中で失敗した場合は一時ファイルを消すため、書きかけのファイルは残らず、前回保存したファイルも壊さない。
 - ファイルはメモリにすべて読み込まず、ストリームで保存先に書き込む。
 - 保存先は `FileStorage` (インターフェース) で切り替えられる。現在の実装はローカルのフォルダー (`LocalFileStorage`。`teams.download-dir` の下にキーのとおり保存) だけ。オブジェクトストレージに置く場合は、キーをそのままオブジェクトのキーに使う実装を追加する。
 - ID に含まれる `:` や `@` などは `_` に置き換える。ファイル名の日本語はそのまま使うため、OS のロケールが UTF-8 でない環境 (`LANG` が未設定の Linux コンテナーなど) では保存に失敗する。その場合は `LANG=C.UTF-8` などを設定して実行する。
@@ -481,7 +493,9 @@ teams.chat.download-attachments=false       # チャットの添付ファイル
     "status": "saved", "driveId": "b!VqY8...", "itemId": "01SKXROK...", "size": 1405340,
     "key": "attachments/b_VqY8.../01SKXROK.../資料.pdf", "location": "/path/to/teams-files/attachments/b_VqY8.../01SKXROK.../資料.pdf" },
   { "messageId": "1796400000000", "attachmentId": "...", "name": "録画.mp4", "contentUrl": "https://contoso-my.sharepoint.com/personal/.../録画.mp4",
-    "status": "skipped", "driveId": "b!PBIv...", "itemId": "01LKLPLE...", "size": 524288000, "reason": "too-large" }
+    "status": "skipped", "driveId": "b!PBIv...", "itemId": "01LKLPLE...", "size": 524288000, "reason": "too-large" },
+  { "messageId": "1796400000001", "attachmentId": "...", "name": "議事録.docx", "contentUrl": "https://contoso.sharepoint.com/sites/.../議事録.docx",
+    "status": "failed", "driveId": "b!VqY8...", "itemId": "01SKXROL...", "size": 52311, "error": "HTTP 500 generalException" }
 ]
 ```
 
