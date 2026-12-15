@@ -70,22 +70,54 @@ public final class GraphJsonClient {
     }
 
     /**
-     * Graph API の URL (応答に含まれる URL など) を GET し、応答の本体をバイト列で返す。
-     * 本文に貼った画像 ({@code .../hostedContents/{id}/$value}) の取得などに使う。
+     * ダウンロードした応答の本体 (ストリーム) を受け取る処理。
      *
-     * @param url Graph API の URL (接続先クラウドの Graph のホストであること。認証ヘッダーは SDK が付ける)
-     * @return 応答の本体
-     * @throws ODataError Graph API がエラーを返した場合
+     * @param <T> 処理の結果の型
      */
-    public byte[] download(String url) {
-        RequestInformation request = new RequestInformation();
-        request.httpMethod = HttpMethod.GET;
-        request.setUri(URI.create(url));
+    @FunctionalInterface
+    public interface StreamHandler<T> {
+
+        /**
+         * 応答の本体を処理する。ストリームは {@link GraphJsonClient#download} が閉じる。
+         *
+         * @param body 応答の本体
+         * @return 処理の結果
+         * @throws IOException 読み込み・保存に失敗した場合
+         */
+        T handle(InputStream body) throws IOException;
+    }
+
+    /**
+     * リクエストを送り、応答の本体をストリームのまま {@code handler} に渡す (ファイル全体をメモリに読み込まない)。
+     * リダイレクト (302) は SDK が自動でたどる。
+     *
+     * @param <T>     処理の結果の型
+     * @param request リクエスト (リクエストビルダーで組み立てたもの、または {@link #getRequest(String)})
+     * @param handler 応答の本体を処理する関数
+     * @return {@code handler} の結果
+     * @throws ODataError Graph API がエラーを返した場合
+     * @throws UncheckedIOException 読み込み・保存に失敗した場合
+     */
+    public <T> T download(RequestInformation request, StreamHandler<T> handler) {
         try (InputStream body = requestAdapter.sendPrimitive(request, ERROR_MAPPING, InputStream.class)) {
-            return body == null ? new byte[0] : body.readAllBytes();
+            return handler.handle(body == null ? InputStream.nullInputStream() : body);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Graph API の URL (応答に含まれる URL など) を GET するリクエストを組み立てる。
+     * 本文に貼った画像 ({@code .../hostedContents/{id}/$value}) の取得などに使う。
+     *
+     * @param url Graph API の URL (接続先クラウドの Graph のホストであること。認証ヘッダーは SDK が付ける)
+     * @return GET のリクエスト
+     */
+    public static RequestInformation getRequest(String url) {
+        RequestInformation request = new RequestInformation();
+        request.httpMethod = HttpMethod.GET;
+        request.setUri(URI.create(url));
+        return request;
     }
 
     /**

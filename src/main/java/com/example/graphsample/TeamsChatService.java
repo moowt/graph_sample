@@ -96,10 +96,10 @@ public final class TeamsChatService {
             }
             try {
                 JsonObject out = new JsonObject();
-                out.addProperty("chatId", chatId);
-                out.addProperty("chatType", stringOrNull(chat, "chatType"));
-                out.addProperty("topic", stringOrNull(chat, "topic"));
-                out.add("messages", fetchChatMessages(chatId, since));
+                out.addProperty(TeamsJson.CHAT_ID, chatId);
+                out.addProperty(TeamsJson.CHAT_TYPE, stringOrNull(chat, "chatType"));
+                out.addProperty(TeamsJson.TOPIC, stringOrNull(chat, "topic"));
+                out.add(TeamsJson.MESSAGES, fetchChatMessages(chatId, since));
                 chatsOut.add(out);
             } catch (ODataError e) {
                 if (!isForbiddenOrNotFound(e)) {
